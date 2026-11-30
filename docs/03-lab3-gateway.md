@@ -1,9 +1,12 @@
-# Lab 3｜以 Gateway 把 Lambda 變成 MCP 工具
+# Lab 3｜以 Gateway 提供 Lambda 與 Web Search 工具
 
-> [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)
+> [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)・[Lab 8–10 概覽](09-lab8-10-overview.md)
+
+> ⚠️ **版本說明**：本頁的指令與程式碼已更新為現行工作坊（AgentCore CLI `1.3.0`，2026-11-30 比對）。截圖攝於 2026-11-01 以 CLI `0.30.0` 實測，畫面上的指令與輸出可能與現行版本不同；1.3.0 版指令尚未重新實測。
 
 - 既有 Lambda 不改一行程式
 - Gateway 提供 MCP 端點，Agent 自動發現工具
+- 現行工作坊在這裡加入 AWS 受管的 Web Search connector（取代舊版 Lab 1 的 Exa MCP）
 
 對應腳本：[`scripts/lab3.sh`](../scripts/lab3.sh)
 
@@ -15,11 +18,33 @@
 - warranty_schema.json 定義 check_warranty(product_id)
 - description 寫清楚用途與回傳內容，模型靠它選工具
 
-## Step 2：新增 Gateway 與 Lambda Target
+## Step 2：新增 Gateway、Lambda Target 與 Web Search Connector
 
 ![agentcore add gateway --name my-gateway；add gateway-target --type lambda-function-arn](images/l3_02_add_gateway.jpg)
 
-agentcore add gateway --name my-gateway；add gateway-target --type lambda-function-arn
+1.3.0 的指令（截圖為舊版的 `--type lambda-function-arn` 寫法）：
+
+```bash
+agentcore add gateway --name my-gateway
+
+cat > /tmp/warranty-target.json <<JSON
+{
+  "name": "WarrantyCheck",
+  "targetType": "lambdaFunctionArn",
+  "lambdaFunctionArn": {
+    "lambdaArn": "${WARRANTY_LAMBDA_ARN}",
+    "toolSchemaFile": "app/CustomerSupport/tool/warranty_schema.json"
+  }
+}
+JSON
+agentcore add gateway-target --gateway my-gateway --target-configuration file:///tmp/warranty-target.json
+
+agentcore add gateway-connector --gateway my-gateway --connector web-search --name WebSearch
+```
+
+- Lambda target 改用設定檔描述（ARN＋工具 Schema）
+- Connector target 不需要 ARN 或 Schema；部署時 CLI 會授權 Gateway 的服務角色呼叫 Web Search
+- `add gateway` 不再需要 `--runtimes`
 
 ![agentCoreGateways：WarrantyCheck target、authorizerType NONE（Lab 4 再加上 JWT）](images/l3_03_gateway_config.jpg)
 
@@ -29,7 +54,11 @@ agentCoreGateways：WarrantyCheck target、authorizerType NONE（Lab 4 再加上
 
 ![client.py 新增 get_gateway_mcp_client()，URL 由環境變數 AGENTCORE_GATEWAY_MY_GATEWAY_URL 注入](images/l3_04_copy_code_deploy.jpg)
 
-client.py 新增 get_gateway_mcp_client()，URL 由環境變數 AGENTCORE_GATEWAY_MY_GATEWAY_URL 注入
+client.py 的 get_gateway_mcp_client()：URL 由環境變數 AGENTCORE_GATEWAY_MY_GATEWAY_URL 注入
+
+- 現行版本先執行 `uv add "mcp ~= 1.24.0"`
+- 注入的是 Gateway 的 base URL，程式要自己補上 `/mcp` 才是 MCP 端點
+- main.py 只剩一個 MCP Client（Gateway），保固 Lambda 與網搜都從它來
 
 ![部署完成：輸出 Gateway URL／ID 與 Target ID](images/l3_05_deploy_gateway.jpg)
 
@@ -44,6 +73,18 @@ PROD-003 筆電架：保固 6 個月，已過期
 ![同一 Session 問 PROD-002 智慧手錶：保固 24 個月，有效至 2028-01-15](images/l3_07_warranty_prod002.jpg)
 
 同一 Session 問 PROD-002 智慧手錶：保固 24 個月，有效至 2028-01-15
+
+## Step 5：測試 Web Search（現行工作坊新增，本次未實測）
+
+```bash
+agentcore invoke --runtime CustomerSupport \
+  --payload '{"prompt": "Search for common Bluetooth headphone troubleshooting tips"}' \
+  --session-id $SESSION_C \
+  --header "X-Amzn-Bedrock-AgentCore-Runtime-Custom-User-Id: Sarah" --json | jq -r -f sse.jq
+
+# 確認實際呼叫了哪個工具
+agentcore logs runtime --name CustomerSupport --since 10m | grep -i websearch
+```
 
 ## 主控台：Gateway 與 Target
 

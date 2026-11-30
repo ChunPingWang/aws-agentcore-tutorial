@@ -2,6 +2,7 @@
 # 清理：依工作坊 Summary → Clean Up 步驟移除所有資源
 #   1. agentcore remove all + agentcore deploy  → 移除 Runtime / Memory / Gateway / Identity / Evaluation / Policy
 #   2. 刪除前置 CloudFormation 堆疊             → Cognito、warranty/refund Lambda、IAM 角色、SSM 參數
+#   若另外做了 Lab 9（A/B 測試角色）或 Lab 5 的 CloudWatch Omni 空間，需依工作坊 Summary 手動刪除
 #   3.（選用）刪除 CDKToolkit 堆疊與其 S3 / ECR  → 只在這個帳號不再使用 CDK 時才做
 source "$(dirname "$0")/lib.sh"
 PREREQ_STACK="${PREREQ_STACK:-agentcore-workshop-prereqs}"   # 工作坊預設名稱為 prereqs
@@ -9,8 +10,8 @@ PREREQ_STACK="${PREREQ_STACK:-agentcore-workshop-prereqs}"   # 工作坊預設�
 step "1/3 移除 AgentCore 資源"
 if [ -d "$PROJECT" ]; then
   cd "$PROJECT"
-  agentcore remove all -y 2>/dev/null || agentcore remove all
-  agentcore deploy -y          # 不要接 | tail，否則看不到進度且 state 可能未寫回
+  agentcore remove all --yes
+  agentcore deploy --yes          # 不要接 | tail，否則看不到進度且 state 可能未寫回
   aws cloudformation wait stack-delete-complete --stack-name AgentCore-CustomerSupport-default 2>/dev/null || true
 else
   echo "找不到 $PROJECT，改為直接刪除 AgentCore 堆疊"

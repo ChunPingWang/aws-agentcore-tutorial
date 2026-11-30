@@ -1,6 +1,8 @@
 # Lab 2｜加入長期記憶
 
-> [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)
+> [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)・[Lab 8–10 概覽](09-lab8-10-overview.md)
+
+> ⚠️ **版本說明**：本頁的指令與程式碼已更新為現行工作坊（AgentCore CLI `1.3.0`，2026-11-30 比對）。截圖攝於 2026-11-01 以 CLI `0.30.0` 實測，畫面上的指令與輸出可能與現行版本不同；1.3.0 版指令尚未重新實測。
 
 - Memory：SEMANTIC（事實）＋SUMMARIZATION（摘要）
 - 以 Custom-User-Id Header 區隔使用者
@@ -11,7 +13,7 @@
 
 ![agentcore add memory --name SharedMemory --strategies SEMANTIC,SUMMARIZATION --expiry 30](images/l2_01_add_memory.jpg)
 
-agentcore add memory --name SharedMemory --strategies SEMANTIC,SUMMARIZATION --expiry 30
+agentcore add memory --name SharedMemory --strategies SEMANTIC,SUMMARIZATION --event-expiry-duration 30（1.3.0 的參數名稱；截圖為舊版的 --expiry）
 
 ![requestHeaderAllowlist 加入 X-Amzn-Bedrock-AgentCore-Runtime-Custom-User-Id](images/l2_02_header_allowlist.jpg)
 
@@ -27,7 +29,7 @@ def get_memory_session_manager(session_id, actor_id):
         actor_id=actor_id,
         retrieval_config={
           f"/users/{actor_id}/facts":
-              RetrievalConfig(top_k=3, relevance_score=0.5),
+              RetrievalConfig(top_k=3, relevance_score=0.3),
           f"/summaries/{actor_id}/{session_id}":
               RetrievalConfig(top_k=3, relevance_score=0.5),
         })
@@ -37,6 +39,14 @@ def get_memory_session_manager(session_id, actor_id):
 user_id = context.request_headers.get(
   "X-Amzn-Bedrock-AgentCore-Runtime-Custom-User-Id")
 agent = get_or_create_agent(session_id, user_id)
+
+# 現行版本：每組 (session, user) 各有一個 Agent
+_agents = {}
+def get_or_create_agent(session_id, user_id):
+    key = (session_id, user_id)
+    if key not in _agents:
+        _agents[key] = Agent(...)
+    return _agents[key]
 ```
 
 **兩層記憶**
@@ -45,6 +55,7 @@ agent = get_or_create_agent(session_id, user_id)
 - 長期 facts：依 actor 抽取的事實（名字、偏好、購買）
 - 長期 summaries：每個 Session 的摘要
 - actor_id 決定隔離範圍，是安全邊界
+- Agent 以 (session_id, user_id) 為鍵快取，請求不會被另一位使用者的 Agent 服務（舊版是單一全域 Agent）
 
 > 程式碼為節錄，完整版在 labs/lab2/session.py。
 
@@ -62,7 +73,7 @@ agent = get_or_create_agent(session_id, user_id)
 
 ![Step 6：Session A：Sarah 自我介紹](images/l2_05_sarah_session_a.jpg)
 
-- invoke 帶 --session-id $SESSION_A 與 -H Custom-User-Id: Sarah
+- agentcore invoke --runtime CustomerSupport --payload '{"prompt": "…"}' --session-id $SESSION_A --header "X-Amzn-Bedrock-AgentCore-Runtime-Custom-User-Id: Sarah" --json | jq -r -f sse.jq
 - 「我叫 Sarah，偏好 Email 通知，最近買了 Smart Watch」
 - Agent 確認偏好並主動提供後續協助
 
@@ -75,6 +86,14 @@ agent = get_or_create_agent(session_id, user_id)
 - Agent 正確說出名字、Email 偏好、購買 Smart Watch 與日期
 
 > 💡 **重點**：這就是「跨 Session 記得客戶」：Session 不同，但 actor 相同。
+
+現行工作坊另外示範直接讀回長期記憶（腳本已加入）：
+
+```bash
+MEMORY_ID=$(agentcore memory list --json | jq -r '.memories[] | select(.id | contains("SharedMemory")) | .id')
+agentcore memory record list --id "$MEMORY_ID" --namespace "/users/Sarah/facts" --json \
+  | jq -r '.memoryRecordSummaries[].content.text'
+```
 
 ## Step 8：換成 Alex：確認記憶隔離
 

@@ -1,9 +1,12 @@
 # Lab 1｜建立 Agent 原型並部署
 
-> [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)
+> [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)・[Lab 8–10 概覽](09-lab8-10-overview.md)
 
-- agentcore create → 換上客服工具 → agentcore dev 本機測試
-- agentcore deploy → Runtime READY
+> ⚠️ **版本說明**：本頁的指令與程式碼已更新為現行工作坊（AgentCore CLI `1.3.0`，2026-11-30 比對）。截圖攝於 2026-11-01 以 CLI `0.30.0` 實測，畫面上的指令與輸出可能與現行版本不同；1.3.0 版指令尚未重新實測。
+
+- agentcore create（空專案）→ add runtime → 自己寫 Agent → agentcore dev 本機測試
+- agentcore deploy → Runtime deployed
+- 這一版的 Lab 1 沒有網路搜尋；網搜在 Lab 3 經 Gateway 加入
 
 對應腳本：[`scripts/lab1.sh`](../scripts/lab1.sh)
 
@@ -11,8 +14,11 @@
 
 ![Step 1：agentcore create 建立專案](images/l1_01_create.jpg)
 
-- agentcore create --name CustomerSupport --framework Strands --model-provider Bedrock --memory none
-- CLI 建立專案目錄、初始化 git、加入 Agent、建立 Python 環境
+- agentcore create --name CustomerSupport --template empty
+- cd CustomerSupport && agentcore add runtime --name CustomerSupport --language python --platform-version V2
+- 空專案不會產生任何程式碼：`add runtime` 只在 agentcore.json 註冊 Runtime，並在 app/CustomerSupport/ 寫入 README.md（Runtime 契約）
+- 專案與 Runtime 都要叫 CustomerSupport，後面的路徑與 `--runtime` 參數才對得上
+- Platform V2 以快照啟動，冷啟動快，但每次變更 Runtime 的部署會多花幾分鐘
 - 不需撰寫 Dockerfile、ECR 或 IAM
 
 ## Step 2：專案結構與 agentcore.json
@@ -25,16 +31,17 @@ app/CustomerSupport 是 Agent 程式碼；agentcore/ 放設定與 CDK 專案
 
 agentcore.json：runtimes、memories、agentCoreGateways… 所有資源的單一來源
 
-## Step 3：換上客服工具 main.py 與 load.py
+## Step 3：寫入 pyproject.toml、load.py 與 main.py
 
-![Step 3：換上客服工具 main.py 與 load.py](images/l1_04_code_verify.jpg)
+![Step 3：寫入 pyproject.toml、load.py 與 main.py](images/l1_04_code_verify.jpg)
 
-- main.py：@tool get_return_policy、get_product_info＋Exa MCP 網搜
+- pyproject.toml：相依套件。`bedrock-agentcore` 提供 Runtime 伺服器；`aws-opentelemetry-distro` 也是必要的，少了它 Runtime 無法啟動
+- main.py：@tool get_return_policy、get_product_info（兩個本地工具，沒有網搜）
 - @app.entrypoint 以 stream_async 串流回應
 - load.py：BedrockModel 固定模型 ID
-- ast.parse 驗證語法、grep 確認四個函式都在
+- ast.parse 驗證語法，並確認 main.py 有 @app.entrypoint、load.py 有 load_model
 
-> 💡 **重點**：程式碼在 repo 的 labs/lab1/，與工作坊內容逐字一致。
+> 💡 **重點**：程式碼在 repo 的 labs/lab1/，取自現行工作坊頁面；`load_sonnet45.py` 是本 repo 為未開通 Sonnet 5.5 的帳號準備的替代檔。
 
 ## main.py 重點：工具即 Python 函式
 
@@ -49,9 +56,6 @@ def get_return_policy(product_category: str) -> str:
         return f"Return policy for {category}: ..."
 
 tools = [get_return_policy, get_product_info]
-for mcp_client in mcp_clients:   # Exa AI MCP
-    if mcp_client:
-        tools.append(mcp_client)
 
 @app.entrypoint
 async def invoke(payload, context):
@@ -65,7 +69,7 @@ async def invoke(payload, context):
 **Strands 的設計**
 
 - docstring 就是工具說明，模型據此決定何時呼叫
-- MCP Client 可直接當工具清單的一員
+- Lab 3 起，Gateway 的 MCP Client 會直接加入這個工具清單
 - BedrockAgentCoreApp 把函式包成 /invocations HTTP 端點
 - 串流輸出讓前端可以邊收邊顯示
 
@@ -73,11 +77,11 @@ async def invoke(payload, context):
 
 ![Step 4：agentcore dev 本機啟動](images/l1_05_dev_tui.jpg)
 
-- agentcore dev --no-browser 在 localhost:8080 啟動 Dev Server
-- TUI 介面直接輸入問題測試
-- 改程式碼會自動重新載入
-
-> 💡 **重點**：在 CloudShell 的 TUI 中送出要輸入換行；離開用 Ctrl+C。
+- 終端機 1：agentcore dev 啟動本機伺服器（偏好 8080，被占用時改用下一個埠，請看最後一行印出的埠號）
+- 1.3.0 的 dev 只負責服務，不再提供輸入問題的 TUI；要從第二個終端機送請求
+- 終端機 2：agentcore invoke --local --runtime CustomerSupport --port <埠號> --payload '{"prompt": "…"}' --json | jq -r -f sse.jq
+- sse.jq 把串流回應（SSE）還原成純文字，repo 放在 labs/lab1/sse.jq
+- 改程式碼會自動重新載入；離開用 Ctrl+C
 
 ## Step 5：第一次測試：AccessDeniedException
 
@@ -119,11 +123,11 @@ load.py 改為 us.anthropic.claude-sonnet-4-5-20250929-v1:0（repo 提供 load_s
 
 商品查詢：無線耳機 $79.99。注意：回答把類別寫成 Electronics，工具資料其實是 audio
 
-## Step 9：本機測試 MCP 網搜與多工具
+## Step 9：本機測試多工具（網搜已移到 Lab 3）
 
 ![耳機疑難排解：透過 Exa MCP 搜尋網路資料後整理步驟](images/l1_21_dev_websearch.jpg)
 
-耳機疑難排解：透過 Exa MCP 搜尋網路資料後整理步驟
+舊版截圖：當時 Lab 1 透過 Exa MCP 搜尋。現行工作坊的 Lab 1 沒有網搜工具，同一個問題 Agent 會表示沒有對應工具，或只憑模型知識回答
 
 ![一句話同時問商品與退貨：Agent 依序呼叫兩個工具再彙整](images/l1_22_dev_multitool.jpg)
 
@@ -151,7 +155,9 @@ Deploy to AWS Complete
 
 > 實測發現：deploy 接 | tail 會把進度輸出吃掉，看起來像卡住；不要對 deploy 使用管線。
 
-## Step 12：確認 Runtime READY 並從雲端呼叫
+> 1.3.0 沒有 Dockerfile 時採「直接程式碼部署」：用 uv 安裝相依套件後連同程式碼打包，不建容器。
+
+## Step 12：確認 Runtime 已部署並從雲端呼叫
 
 ![agentcore status：CustomerSupport Deployed - Runtime: READY](images/l1_12_status_ready.jpg)
 
@@ -160,6 +166,10 @@ agentcore status：CustomerSupport Deployed - Runtime: READY
 ![切換模型前雲端呼叫一樣被拒；切到 Sonnet 4.5 重新部署後即正常](images/l1_16_model_test.jpg)
 
 切換模型前雲端呼叫一樣被拒；切到 Sonnet 4.5 重新部署後即正常
+
+- 1.3.0 的 `agentcore status` 是互動式瀏覽器（Ctrl+C 離開）；腳本改用 `agentcore status --json | jq …`
+- 呼叫方式：agentcore invoke --runtime CustomerSupport --payload '{"prompt": "What can you do?"}' --json | jq -r -f sse.jq
+- 把問句直接當參數（`agentcore invoke "…"`）在 1.3.0 會報 `too many arguments`；`--runtime` 為必填
 
 
 ---

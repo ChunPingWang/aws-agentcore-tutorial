@@ -1,15 +1,12 @@
 from strands import Agent, tool
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from model.load import load_model
-from mcp_client.client import get_streamable_http_mcp_client, get_gateway_mcp_client
+from mcp_client.client import get_gateway_mcp_client
 from memory.session import get_memory_session_manager
 import jwt
 
 app = BedrockAgentCoreApp()
 log = app.logger
-
-# MCP clients: Exa AI (web search) + AgentCore Gateway (Lambda tools)
-mcp_clients = [get_streamable_http_mcp_client(), get_gateway_mcp_client()]
 
 SYSTEM_PROMPT="""You are a helpful and professional customer support assistant for an e-commerce company.
 Your role is to:
@@ -86,46 +83,46 @@ def get_product_info(query: str) -> str:
         return "Found products:\n" + "\n".join(results)
     return f"No products found matching '{query}'."
 
-tools = [get_return_policy, get_product_info]
-
-# Add MCP client (Exa AI web search) to tools
-for mcp_client in mcp_clients:
-    if mcp_client:
-        tools.append(mcp_client)
-
 # --- Agent Setup ---
 
-_agent = None
+_agents = {}
 
-def get_or_create_agent(session_id, user_id):
-    global _agent
-    if _agent is None:
-        _agent = Agent(
+def get_or_create_agent(session_id, user_id, auth_header):
+    # One agent per (session, user): each has its own Memory session manager
+    # and its own Gateway client, so a request can never be served by another
+    # user's agent or run with another user's token.
+    key = (session_id, user_id)
+    if key not in _agents:
+        session_manager = get_memory_session_manager(session_id, user_id)
+
+        # One MCP client: the AgentCore Gateway (warranty Lambda + web search)
+        mcp_clients = [get_gateway_mcp_client(auth_header)]
+        tools = [get_return_policy, get_product_info]
+
+        # Add the Gateway's tools
+        for mcp_client in mcp_clients:
+            if mcp_client:
+                tools.append(mcp_client)
+
+        _agents[key] = Agent(
             model=load_model(),
-            session_manager=get_memory_session_manager(session_id, user_id),
+            session_manager=session_manager,
             system_prompt=SYSTEM_PROMPT,
             tools=tools
         )
-    return _agent
+    return _agents[key]
 
-def extract_user_id(context) -> str | None:
-    """Resolve the Memory actor_id from the verified JWT, falling back to the custom header.
+def extract_user_id(auth_header) -> str | None:
+    """Resolve the Memory actor_id from the JWT bearer token.
 
-    Claim precedence matters. `sub` is the OIDC subject: stable, unique, and
-    present in every Cognito token. `username` is NOT a safe identity key —
-    when the user pool is configured with UsernameAttributes=email (as this
-    workshop's pool is), Cognito generates an internal UUID and `username`
-    simply mirrors `sub`. In a pool configured differently it could be an
-    email or a display name, so keying Memory on it makes your namespace
-    depend on pool configuration.
-
-    Note also that a Cognito *access* token carries no `email` claim at all,
-    so the email is only available from an ID token or an extra API call.
+    Use `sub` — the OIDC subject. It is stable, unique, and present in every
+    Cognito token. Do not key Memory on `username`: in a pool created with
+    UsernameAttributes=email (this workshop's pool), Cognito generates an
+    internal UUID and `username` merely mirrors `sub`; in a differently
+    configured pool it could be an email or a display name, which makes your
+    namespace depend on pool configuration instead of on identity. `email` is
+    only available from an ID token — an access token carries no such claim.
     """
-    headers = context.request_headers or {}
-
-    # Try Authorization header first (Bearer JWT)
-    auth_header = headers.get("Authorization") or headers.get("authorization")
     if auth_header and auth_header.startswith("Bearer "):
         try:
             token = auth_header.split(" ", 1)[1]
@@ -138,21 +135,32 @@ def extract_user_id(context) -> str | None:
             log.warning(f"Failed to decode JWT for user_id: {e}")
     else:
         log.info(f"No Bearer token found. Auth header present: {auth_header is not None}")
-
-    # Fall back to custom header
-    return headers.get("x-amzn-bedrock-agentcore-runtime-custom-user-id")
+        raise Exception("No authorization header")
 
 @app.entrypoint
 async def invoke(payload, context):
     log.info("Invoking Agent.....")
 
     session_id = context.session_id
-    user_id = extract_user_id(context)
+    request_headers = context.request_headers
+
+    # Access request headers - handle None case
+    request_headers = context.request_headers or {}
+
+    # Get Client JWT token
+    headers_lower = {k.lower(): v for k, v in request_headers.items()}
+    auth_header = headers_lower.get('authorization', '') or headers_lower.get('x-amzn-bedrock-agentcore-runtime-custom-authn', '') or payload.get('authorization', '')
+
+
+    if not auth_header:
+        raise Exception("No authorization header")
+
+    user_id = extract_user_id(auth_header)
 
     if not session_id or not user_id:
         raise ValueError("session_id and user_id are required. Pass --session-id and --user-id when invoking.")
 
-    agent = get_or_create_agent(session_id, user_id)
+    agent = get_or_create_agent(session_id, user_id, auth_header)
     stream = agent.stream_async(payload.get("prompt"))
     async for event in stream:
         if "data" in event and isinstance(event["data"], str):

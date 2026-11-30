@@ -1,7 +1,5 @@
-import json
 import uuid
 import urllib.parse
-from pathlib import Path
 from flask import Flask, render_template
 import boto3
 
@@ -34,12 +32,18 @@ WORKSHOP_USER = "workshopuser@example.com"
 WORKSHOP_PASS = "WorkshopPass1!"
 
 
-def get_runtime_arn():
-    state_file = Path(__file__).parent.parent.parent.parent / "agentcore" / ".cli" / "deployed-state.json"
+def get_runtime_arn(runtime_name="CustomerSupport"):
+    """Look up the deployed Runtime's ARN.
+
+    Deployed resources are named <project>_<target>_<runtime> plus a suffix
+    AgentCore assigns, so match on the suffix rather than the bare name.
+    """
     try:
-        state = json.loads(state_file.read_text())
-        runtimes = state.get("targets", {}).get("default", {}).get("resources", {}).get("runtimes", {})
-        return runtimes.get("CustomerSupport", {}).get("runtimeArn", None)
+        client = boto3.client("bedrock-agentcore-control", region_name=REGION)
+        for page in client.get_paginator("list_agent_runtimes").paginate():
+            for rt in page.get("agentRuntimes", []):
+                if rt.get("agentRuntimeName", "").endswith("_" + runtime_name):
+                    return rt.get("agentRuntimeArn")
     except Exception:
         pass
     return None

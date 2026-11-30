@@ -7,7 +7,7 @@ source "$(dirname "$0")/lib.sh"
 cd "$PROJECT"
 
 step "Step 1：安裝套件"
-(cd app/CustomerSupport && uv add flask boto3 requests)
+(cd app/CustomerSupport && uv add flask boto3)
 
 step "Step 2–3：建立 Flask 伺服器與聊天頁"
 mkdir -p app/CustomerSupport/frontend/templates
@@ -28,7 +28,7 @@ aws cognito-idp update-user-pool-client --user-pool-id "$(ssm pool_id)" --client
 
 step "Step 5：以 REST API 驗證（等同聊天頁的呼叫）"
 TOKEN=$(token)
-RUNTIME_ARN=$(python3 -c "import json;print(json.load(open('agentcore/.cli/deployed-state.json'))['targets']['default']['resources']['runtimes']['CustomerSupport']['runtimeArn'])")
+RUNTIME_ARN=$(agentcore status --json | jq -r '.resources[] | select(.resourceType=="runtime" and .name=="CustomerSupport") | .arn')
 ENC_ARN=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$RUNTIME_ARN")
 SID=$(uuid)
 for q in "What products do you have?" "Check warranty for PROD-002" "My name is Alex" "What's my name?"; do

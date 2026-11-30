@@ -1,6 +1,8 @@
 # Lab 7｜以 Cedar Policy 治理 Agent
 
-> [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)
+> [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)・[Lab 8–10 概覽](09-lab8-10-overview.md)
+
+> ⚠️ **版本說明**：本頁的指令與程式碼已更新為現行工作坊（AgentCore CLI `1.3.0`，2026-11-30 比對）。截圖攝於 2026-11-01 以 CLI `0.30.0` 實測，畫面上的指令與輸出可能與現行版本不同；1.3.0 版指令尚未重新實測。
 
 - 規則放在 Gateway 邊界，不寫在 Agent 程式裡
 - 確定性執行、可稽核、不需重新部署 Agent
@@ -31,7 +33,18 @@ add gateway-target ProcessRefund（Lambda workshop-process-refund）
 
 ![add policy-engine CustomerSupportPolicyEngine --attach-to-gateways my-gateway-secure --attach-mode ENFORCE](images/l7_04_policy_engine.jpg)
 
-add policy-engine CustomerSupportPolicyEngine --attach-to-gateways my-gateway-secure --attach-mode ENFORCE
+截圖為舊版；現行工作坊的引擎名稱是 `SupportPolicyEngine`，參數值改為小寫：
+
+```bash
+agentcore add policy-engine \
+  --name SupportPolicyEngine \
+  --description "Governs customer support agent tool access — refund limits and tool permissions" \
+  --attach-to-gateways my-gateway-secure \
+  --attach-mode enforce
+```
+
+- 新增 Lambda target 一樣改用 `--target-configuration file://…`（見 scripts/lab7.sh）
+- `--validation-mode` 的值為 `ignore-all-findings`
 
 ![add policy refund_limit_policy、warranty_check_policy 後部署](images/l7_05_add_policies.jpg)
 
@@ -52,11 +65,12 @@ permit(principal,
   resource == AgentCore::Gateway::"<gateway-arn>")
 when { (principal is AgentCore::OAuthUser) };
 
-// refund_reason_policy（自然語言產生）
-forbid (principal,
+// refund_reason_policy（現行工作坊：手寫 --statement）
+forbid(principal,
   action == AgentCore::Action::"ProcessRefund___process_refund",
   resource == AgentCore::Gateway::"<gateway-arn>")
-when { !(context.input.reason like "*defective*") };
+unless { context.input.reason like "*defective*" ||
+         context.input.reason like "*Defective*" };
 ```
 
 **預設拒絕＋明確允許**
@@ -64,7 +78,8 @@ when { !(context.input.reason like "*defective*") };
 - 掛上 ENFORCE 後，沒有 permit 的工具一律被擋
 - context.input 是工具呼叫的參數
 - forbid 優先於 permit
-- 第三條由 --generate 從英文描述產生
+- 第三條在舊版由 `--generate` 從英文描述產生；現行工作坊已改為手寫 `--statement`
+- Lab 3 加入的 WebSearch 沒有 permit，掛上 enforce 後會被擋；現行工作坊到 Lab 10 才加 `web_search_policy` 放行
 
 ## Step 4：檢查 agentcore.json 中的政策
 
@@ -72,8 +87,8 @@ when { !(context.input.reason like "*defective*") };
 
 - 三條政策都寫在 policyEngines 底下
 - Gateway ARN 已遮蔽
-- refund_reason_policy 的 like "*defective*" 是模型產生的條件
-- 產生的政策請人工審閱再上線
+- 截圖中 refund_reason_policy 的條件是舊版由模型產生的；現行版本為手寫
+- 無論來源，政策都請人工審閱再上線
 
 ## Step 5：測試：$50 核准；$500 先被追問理由
 
@@ -93,11 +108,20 @@ when { !(context.input.reason like "*defective*") };
 
 > 💡 **重點**：決策發生在 Gateway，與模型怎麼想無關；每次決策都會記錄供稽核。
 
-## Step 7（Bonus）：以自然語言產生政策
+## Step 7（Bonus）：依退款理由禁止（舊版以自然語言產生）
 
 ![add policy refund_reason_policy --generate "Forbid refunds when the reason does not contain the word defective"](images/l7_09_nl_policy.jpg)
 
-add policy refund_reason_policy --generate "Forbid refunds when the reason does not contain the word defective"
+截圖為舊版的 `--generate`。現行工作坊的指令：
+
+```bash
+agentcore add policy \
+  --name refund_reason_policy \
+  --engine SupportPolicyEngine \
+  --description "Forbid refunds when the reason does not mention defective" \
+  --statement "forbid(principal, action == AgentCore::Action::\"ProcessRefund___process_refund\", resource == AgentCore::Gateway::\"${GATEWAY_ARN}\") unless { context.input.reason like \"*defective*\" || context.input.reason like \"*Defective*\" };" \
+  --validation-mode ignore-all-findings
+```
 
 ![部署後輸出 refund_reason_policy 的 ID／ARN](images/l7_11_deploy_nl_policy.jpg)
 
@@ -117,7 +141,7 @@ $50＋理由「改變心意」→ 被擋，Agent 改問商品與收貨時間
 
 ![政策引擎 CustomerSupportPolicyEngine：作用中](images/l7_14_console_policy_engine.jpg)
 
-政策引擎 CustomerSupportPolicyEngine：作用中
+政策引擎（截圖為舊名 CustomerSupportPolicyEngine，現行為 SupportPolicyEngine）：作用中
 
 ![關聯閘道為「已強制執行」；三條政策皆「作用中（已驗證）」](images/l7_15_console_policies.jpg)
 

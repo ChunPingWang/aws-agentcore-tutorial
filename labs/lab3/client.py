@@ -5,14 +5,6 @@ from strands.tools.mcp.mcp_client import MCPClient
 
 logger = logging.getLogger(__name__)
 
-# ExaAI MCP endpoint for web search
-EXAMPLE_MCP_ENDPOINT = "https://mcp.exa.ai/mcp"
-
-
-def get_streamable_http_mcp_client() -> MCPClient:
-    """Returns an MCP Client for Exa AI web search"""
-    return MCPClient(lambda: streamablehttp_client(EXAMPLE_MCP_ENDPOINT))
-
 
 def get_gateway_mcp_client() -> MCPClient | None:
     """Returns an MCP Client for AgentCore Gateway, if configured"""
@@ -20,4 +12,5 @@ def get_gateway_mcp_client() -> MCPClient | None:
     if not url:
         logger.warning("Gateway URL not set — gateway tools unavailable")
         return None
-    return MCPClient(lambda: streamablehttp_client(url))
+    # The injected URL is the gateway's base URL; its MCP endpoint is at /mcp.
+    return MCPClient(lambda: streamablehttp_client(url.rstrip("/") + "/mcp"))

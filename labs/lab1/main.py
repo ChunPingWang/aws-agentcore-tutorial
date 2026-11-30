@@ -1,13 +1,9 @@
 from strands import Agent, tool
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from model.load import load_model
-from mcp_client.client import get_streamable_http_mcp_client
 
 app = BedrockAgentCoreApp()
 log = app.logger
-
-# Exa AI MCP client for web search
-mcp_clients = [get_streamable_http_mcp_client()]
 
 # --- Customer Support Tools ---
 
@@ -52,11 +48,9 @@ def get_product_info(query: str) -> str:
         Product details including name, price, category, and description
     """
     query_lower = query.lower()
-    # Search by ID
     if query.upper() in PRODUCTS:
         p = PRODUCTS[query.upper()]
         return f"{p['name']} ({query.upper()}): ${p['price']}, Category: {p['category']}, {p['description']}, Warranty: {p['warranty_months']} months"
-    # Search by keyword
     results = [f"{pid}: {p['name']} - ${p['price']} - {p['description']}" for pid, p in PRODUCTS.items()
                if query_lower in p['name'].lower() or query_lower in p['description'].lower() or query_lower in p['category'].lower()]
     if results:
@@ -64,11 +58,6 @@ def get_product_info(query: str) -> str:
     return f"No products found matching '{query}'."
 
 tools = [get_return_policy, get_product_info]
-
-# Add MCP client (Exa AI web search) to tools
-for mcp_client in mcp_clients:
-    if mcp_client:
-        tools.append(mcp_client)
 
 # --- Agent Setup ---
 
@@ -86,7 +75,7 @@ Your role is to:
 - Always offer additional help after answering questions
 - If you can't help with something, direct customers to the appropriate contact
 
-You have access to tools for looking up return policies, searching product information, and more.
+You have access to tools for looking up return policies and searching product information.
 Additional tools may be available at runtime — always check your full tool list and use the most appropriate tool for each customer request.
 Always use tools to get accurate, up-to-date information rather than guessing.""",
             tools=tools

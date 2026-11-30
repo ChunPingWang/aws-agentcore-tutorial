@@ -1,15 +1,15 @@
 from strands import Agent, tool
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from model.load import load_model
-from mcp_client.client import get_streamable_http_mcp_client, get_gateway_mcp_client
+from mcp_client.client import get_gateway_mcp_client
 from memory.session import get_memory_session_manager
 import json
 
 app = BedrockAgentCoreApp()
 log = app.logger
 
-# MCP clients: Exa AI (web search) + AgentCore Gateway (Lambda tools)
-mcp_clients = [get_streamable_http_mcp_client(), get_gateway_mcp_client()]
+# One MCP client: AgentCore Gateway (warranty Lambda + web search)
+mcp_clients = [get_gateway_mcp_client()]
 
 SYSTEM_PROMPT="""You are a helpful and professional customer support assistant for an e-commerce company.
 Your role is to:
@@ -78,25 +78,27 @@ def get_product_info(query: str) -> str:
 
 tools = [get_return_policy, get_product_info]
 
-# Add MCP client (Exa AI web search) to tools
+# Add the Gateway MCP client to tools (None locally, before deploy)
 for mcp_client in mcp_clients:
     if mcp_client:
         tools.append(mcp_client)
 
 # --- Agent Setup ---
 
-_agent = None
+_agents = {}
 
 def get_or_create_agent(session_id, user_id):
-    global _agent
-    if _agent is None:
-        _agent = Agent(
+    # One agent per (session, user): each has its own Memory session manager,
+    # so a request can never be served by another user's agent.
+    key = (session_id, user_id)
+    if key not in _agents:
+        _agents[key] = Agent(
             model=load_model(),
             session_manager=get_memory_session_manager(session_id, user_id),
             system_prompt=SYSTEM_PROMPT,
             tools=tools
         )
-    return _agent
+    return _agents[key]
 
 
 @app.entrypoint

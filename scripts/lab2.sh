@@ -2,9 +2,11 @@
 # Lab 2：加入 AgentCore Memory（SEMANTIC + SUMMARIZATION）
 source "$(dirname "$0")/lib.sh"
 cd "$PROJECT"
+USER_HEADER="X-Amzn-Bedrock-AgentCore-Runtime-Custom-User-Id"
 
 step "Step 1：新增 Memory 資源"
-agentcore add memory --name SharedMemory --strategies SEMANTIC,SUMMARIZATION --expiry 30 || true
+grep -q '"SharedMemory"' agentcore/agentcore.json || \
+  agentcore add memory --name SharedMemory --strategies SEMANTIC,SUMMARIZATION --event-expiry-duration 30
 
 step "Step 2–3：記憶 Session Manager 與新版 main.py"
 mkdir -p app/CustomerSupport/memory
@@ -25,16 +27,22 @@ json.dump(c,open(p,"w"),indent=2)
 PY
 
 step "Step 5：部署"
-agentcore deploy -y -v
+agentcore deploy --yes
+status
 
 step "Step 6：跨 Session 記憶測試"
 SESSION_A=$(uuid)
-agentcore invoke "My name is Sarah and I prefer email updates. I recently bought a Smart Watch." \
-  --session-id "$SESSION_A" -H "X-Amzn-Bedrock-AgentCore-Runtime-Custom-User-Id: Sarah" --stream
-sleep 120
+invoke "My name is Sarah and I prefer email updates. I recently bought a Smart Watch." \
+  --session-id "$SESSION_A" --header "$USER_HEADER: Sarah"
+sleep 120   # 等長期記憶擷取完成
 SESSION_B=$(uuid)
-agentcore invoke "Do you know anything about me?" \
-  --session-id "$SESSION_B" -H "X-Amzn-Bedrock-AgentCore-Runtime-Custom-User-Id: Sarah" --stream
+invoke "Do you know anything about me?" --session-id "$SESSION_B" --header "$USER_HEADER: Sarah"
+
+echo "--- Sarah 的長期記憶（SEMANTIC）---"
+MEMORY_ID=$(agentcore memory list --json | jq -r '.memories[] | select(.id | contains("SharedMemory")) | .id')
+agentcore memory record list --id "$MEMORY_ID" --namespace "/users/Sarah/facts" --json \
+  | jq -r '.memoryRecordSummaries[].content.text'
+
+echo "--- 新使用者 Alex：不應取得 Sarah 的資料 ---"
 SESSION_NEW_USER=$(uuid)
-agentcore invoke "What did I just buy?" \
-  --session-id "$SESSION_NEW_USER" -H "X-Amzn-Bedrock-AgentCore-Runtime-Custom-User-Id: Alex" --stream
+invoke "What did I just buy?" --session-id "$SESSION_NEW_USER" --header "$USER_HEADER: Alex"
