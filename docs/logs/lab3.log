@@ -1,0 +1,100 @@
+# 2026-11-30 實測：./scripts/lab3.sh（AgentCore CLI 1.3.0）。耗時約 9 分鐘。
+# uv 的下載進度列已節錄；最後的日誌檢查原本會印出整段 OpenTelemetry JSON，這裡只保留結論（腳本已改為只計次）。
+Script started on 2026-11-30 05:50:59+00:00
+
+==> Step 1：取得 Lambda ARN
+Lambda ARN: arn:aws:lambda:us-east-1:************:function:workshop-warranty-check
+
+==> Step 2：工具 Schema
+
+==> Step 3：新增 Gateway、Lambda Target 與 Web Search Connector
+✓ reading project spec file at '/tmp/workshop/CustomerSupport/agentcore/agentcore.json'
+✓ updating project spec file at '/tmp/workshop/CustomerSupport/agentcore/agentcore.json'
+added Gateway 'my-gateway' to 'CustomerSupport'
+added Target 'WarrantyCheck' to Gateway 'my-gateway' in 'CustomerSupport'
+added Connector Target 'WebSearch' to Gateway 'my-gateway' in 'CustomerSupport'
+
+==> Step 4：MCP Client 與 main.py
+Resolved 115 packages in 147ms
+Built customersupport @ file:///tmp/workshop/CustomerSupport/app/CustomerSupport
+Prepared 5 packages in 595ms
+Uninstalled 2 packages in 31ms
+Installed 5 packages in 6ms
+~ customersupport==0.1.0 (from file:///tmp/workshop/CustomerSupport/app/CustomerSupport)
++ httpx-sse==0.4.3
+- mcp==2.3.0
++ mcp==1.24.0          ← 工作坊釘選 mcp ~= 1.24.0，uv 會把預設的 2.x 降版
++ pydantic-settings==2.16.3
++ python-dotenv==1.2.4
+
+==> Step 5：部署
+✓ verifying AWS account ************
+✓ synthesizing CloudFormation templates
+✓ checking deployed workload build modes
+✓ enabling CloudWatch Transaction Search
+✓ deploying AgentCore-CustomerSupport-default (usually takes a few minutes)
+deployed project 'CustomerSupport' to target 'default'
+next step:
+agentcore invoke
+
+==> Step 6：測試 Gateway 工具
+Hi Sarah! I've checked the warranty information for product PROD-003:
+
+**Product:** Laptop Stand
+**Warranty Duration:** 6 months
+**Status:** Expired
+**Expiration Date:** January 1, 2026
+
+It looks like the warranty for this Laptop Stand has expired. If you're experiencing any issues with this product, I'd still be happy to help! You may want to:
+- Contact our customer service team to discuss potential repair options
+- Inquire about extended warranty or service plans that might be available
+- Check if there are any special circumstances that might still qualify for coverage
+
+Is there anything else I can help you with regarding this product or your recent Smart Watch purchase?
+Great news, Sarah! I've checked the warranty for product PROD-002:
+
+**Product:** Smart Watch
+**Warranty Duration:** 24 months
+**Status:** ✅ Active
+**Expiration Date:** January 15, 2028
+
+Your Smart Watch warranty is still valid and will remain active until January 15, 2028. This means you're covered for any manufacturing defects or issues during this period.
+
+Since you prefer email updates, we can send you a reminder before your warranty expires if you'd like! If you experience any issues with your Smart Watch, feel free to reach out and we'll help you with the warranty claim process.
+
+Is there anything else I can help you with today?
+--- Web Search（經 Gateway）---
+Hi Sarah! I've found some helpful Bluetooth headphone troubleshooting tips for you. Here are the most common solutions:
+
+## **Quick Fixes to Try First:**
+
+1. **Restart Everything**
+- Turn off your Bluetooth headphones completely
+- Turn off Bluetooth on your device
+- Wait 30 seconds
+- Turn headphones back on and enter pairing mode
+- Turn Bluetooth back on and try pairing again
+
+2. **Forget and Re-Pair**
+- Go to Bluetooth settings on your device
+- Find your headphones and select "Forget Device" or "Unpair"
+- Put headphones into pairing mode (usually hold power button for several seconds)
+- Scan for devices and pair from scratch
+
+3. **Check the Basics**
+- Ensure headphones are charged
+- Check volume on both headphones and device
+- Verify Bluetooth is enabled on both devices
+- Keep devices within 30 feet with minimal obstructions
+
+（中略：連線問題、單耳無聲、音質問題的建議）
+
+Would you like me to look up specific information about any products, or is there anything else I can help you with regarding your Smart Watch or other devices?
+
+日誌檢查（agentcore logs runtime --name CustomerSupport --since 10m）：
+  找到 gen_ai.assistant.message 事件，toolUse.name = "WebSearch___WebSearch"、
+  input = {"query": "common Bluetooth headphone troubleshooting tips", "maxResults": 10}
+  → 證明答案來自 Gateway 上的受管 Web Search，不是模型自己編的。
+  （Gateway 的工具名稱格式是「<Target 名稱>___<工具名稱>」，三個底線）
+
+Script done [COMMAND_EXIT_CODE="0"]

@@ -1,0 +1,79 @@
+# 2026-11-30 實測：./scripts/lab1.sh（AgentCore CLI 1.3.0，us-east-1，模型 Sonnet 4.5）
+# 已移除進度動畫（spinner）與 ANSI 色碼，帳號 ID 已遮蔽。總耗時約 7 分鐘（含第一次 CDK bootstrap）。
+Script started on 2026-11-30 05:24:31+00:00
+
+==> Step 1：建立空專案並加入 Python Runtime
+✓ creating project tree
+✓ installing CDK dependencies with npm
+✓ initializing git repository
+created empty project 'CustomerSupport' in ./CustomerSupport. it has no agents or other resources yet.
+
+next steps:
+cd CustomerSupport
+agentcore add harness add a config-based agent: pick a model, prompt, and tools
+agentcore add runtime add a code-based agent you write yourself
+agentcore add --help see everything else you can add (memory, gateways, credentials, ...)
+agentcore deploy deploy to AWS once the project has resources
+✓ reading project spec file at '/tmp/workshop/CustomerSupport/agentcore/agentcore.json'
+✓ writing runtime docs to 'app/CustomerSupport'
+✓ updating project spec file at '/tmp/workshop/CustomerSupport/agentcore/agentcore.json'
+added runtime "CustomerSupport" (Python, HTTP)
+
+next steps:
+1. write your agent in app/CustomerSupport/
+read app/CustomerSupport/README.md for requirements
+using a coding agent? point it at app/CustomerSupport/AGENTS.md
+2. run it locally with agentcore dev
+3. deploy it with agentcore deploy
+
+==> Step 3：寫入相依套件、模型設定與 Agent
+OK: main.py parses
+OK: load.py parses
+model_id="us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+
+==> Step 4–5：本機測試（需兩個終端機，請手動執行）
+（實測改用 scripts/lab1-local.sh 自動化，結果見 lab1-local.log）
+
+==> Step 6：部署到 AWS
+✓ created default deployment target: account ************, region us-east-1 (agentcore/aws-targets.json)
+✓ verifying AWS account ************
+✓ synthesizing CloudFormation templates
+✓ checking deployed workload build modes
+✓ enabling CloudWatch Transaction Search
+✓ skipping Transaction Search: Could not set the X-Ray trace segment destination while enabling CloudWatch Transaction
+  Search: Updates are not allowed while the current status is PENDING
+  ↑ 正常：前置步驟已手動開啟 Transaction Search，狀態還在 PENDING，CLI 就略過
+✓ bootstrapping aws://************/us-east-1          ← 新帳號第一次部署會建立 CDKToolkit 堆疊
+✓ deploying AgentCore-CustomerSupport-default (usually takes a few minutes)
+deployed project 'CustomerSupport' to target 'default'
+next step:
+agentcore invoke
+runtime CustomerSupport: deployed
+Hello! I'm here to help you with your e-commerce questions. Here's what I can assist you with:
+
+## My Capabilities:
+
+**🔍 Product Information**
+- Search for products by name, ID, or keywords
+- Provide product details including prices, categories, and descriptions
+- Help you find specific items in our catalog
+
+**📋 Return Policies**
+- Look up return policy information for different product categories
+- Explain return timeframes and conditions
+- Answer questions about eligibility for returns
+
+**💬 General Support**
+- Answer your questions in a friendly and helpful manner
+- Guide you to the right information quickly
+- Direct you to appropriate contacts if I can't help with something specific
+
+## How to Get Help:
+
+- **Looking for a product?** Just tell me the product name, ID, or what you're searching for
+- **Need return information?** Ask me about the return policy for a specific product category
+- **Have other questions?** Feel free to ask, and I'll do my best to assist!
+
+What would you like help with today? 😊
+
+Script done on 2026-11-30 05:31:50+00:00 [COMMAND_EXIT_CODE="0"]

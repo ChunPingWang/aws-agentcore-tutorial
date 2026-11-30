@@ -2,12 +2,37 @@
 
 > [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)・[Lab 8–10 概覽](09-lab8-10-overview.md)
 
-> ⚠️ **版本說明**：本頁的指令與程式碼已更新為現行工作坊（AgentCore CLI `1.3.0`，2026-11-30 比對）。截圖攝於 2026-11-01 以 CLI `0.30.0` 實測，畫面上的指令與輸出可能與現行版本不同；1.3.0 版指令尚未重新實測。
+> ✅ **實測狀態**：本頁指令已於 2026-11-30 以 AgentCore CLI `1.3.0` 在全新 AWS 帳號（us-east-1、CloudShell）重新執行並通過，完整輸出見 [`logs/cleanup.log`](logs/cleanup.log)。下方截圖仍是 2026-11-01 以 CLI `0.30.0` 拍攝，畫面上的指令可能不同，**請以文字中的指令與「1.3.0 實測結果」一節為準**。
 
 - 依工作坊 Clean Up 步驟移除所有資源
 - 實測發現與導入建議
 
 對應腳本：[`scripts/99-cleanup.sh`](../scripts/99-cleanup.sh)
+
+## ✅ 1.3.0 實測結果（2026-11-30）
+
+```bash
+DELETE_CDK_BOOTSTRAP=true ./scripts/99-cleanup.sh                     # AgentCore 資源、前置堆疊、CDKToolkit
+DISABLE_TRANSACTION_SEARCH=true ./scripts/99-cleanup-account.sh       # CDK 資產桶、日誌群組、Transaction Search（本次新增）
+```
+
+| 項目 | 實測 |
+|---|---|
+| `agentcore remove all` + `deploy` | ✅ `AgentCore-CustomerSupport-default` 堆疊刪除，約 8 分鐘 |
+| 前置堆疊 `agentcore-workshop-prereqs` | ✅ Cognito、Lambda、IAM 角色、SSM 參數一併刪除 |
+| CDKToolkit 堆疊 | ✅ 刪除（這個帳號是在 Lab 1 第一次 bootstrap，確認沒有其他 CDK 專案才刪） |
+| **CDK 資產桶** | ⚠️ 刪除堆疊後**仍在**（CDK 以 Retain 保留），由 `99-cleanup-account.sh` 刪除 |
+| 日誌群組（Runtime、Evaluations、兩支 Lambda） | ✅ 由 `99-cleanup-account.sh` 刪除 |
+| Transaction Search | ✅ 目的地還原為 X-Ray、索引比例 1%，刪除 `aws/spans`、`/aws/application-signals/data` 與資源政策 |
+| 殘留檢查 | ✅ Runtime、Memory、Gateway、Policy Engine、線上評估、Workload Identity、Credential Provider 皆為 0；無 ECR、SSM、Cognito、Lambda |
+
+> 💡 **初學者重點**
+> - **AgentCore 的清理是「宣告式」的**：`agentcore remove all` 只是把 `agentcore.json` 清空，接著 `agentcore deploy` 才讓 CloudFormation 依照「空的設定」刪除雲端資源。只執行第一步，雲端資源都還在。
+> - **刪了堆疊不等於刪光**：日誌群組、Retain 的 S3 桶、帳號層級設定（Transaction Search）都不屬於堆疊。每次實驗後都要另外檢查。
+> - **哪些會持續計費？** Runtime、Memory、Gateway 等依用量計費，閒置時費用很低，但日誌儲存、S3 與 Transaction Search 的 Span 擷取會一直累積。
+
+完整輸出：[`logs/cleanup.log`](logs/cleanup.log)
+
 
 ## Step 1–2：移除 AgentCore 資源與前置堆疊
 
@@ -54,6 +79,12 @@ Runtime／Memory／Gateway／堆疊／SSM／Cognito 皆為 0；剩下 4 個日�
 | 5 | 沒有 Policy 時 $500 退款直接核准 | 業務風險 | 金額、權限類規則一律放 Gateway Policy |
 | 6 | Lab 2 的自訂 User-Id Header 可被偽造 | 記憶可能被冒用 | 正式環境以 JWT sub 當 actor（Lab 4 做法） |
 | 7 | 工作坊在實測後改版（CLI 0.30.0 → 1.3.0，Lab 7 個 → 10 個） | 舊指令多數無法在新版執行 | 釘選 CLI 版本；重跑前先比對工作坊現況 |
+| 8 | （1.3.0）CLI 開啟 Transaction Search 在新帳號會 `AccessDeniedException` | 前置步驟失敗 | 先加 CloudWatch Logs 資源政策（見[前置準備](00-prerequisites.md)） |
+| 9 | （1.3.0）`agentcore invoke` 不帶 Token 的錯誤是 CLI 本機檢查 | 誤以為伺服器端已驗證 | 直接打 REST API 確認 401／403 |
+| 10 | （1.3.0）LLM 評估器看不到注入的長期記憶 | 正確的記憶回答被評為 0 分 | 讀評語；需要時提供 ground truth |
+| 11 | （1.3.0）Agent 先追問、沒呼叫工具時，Policy 不會被觸發 | 以為 Policy 沒作用（或以為有作用） | 問句帶齊參數，並從日誌確認 `Denied: … policy enforcement` |
+| 12 | （1.3.0）刪除 CDKToolkit 後資產 S3 桶仍在 | 殘留儲存費用 | 執行 `99-cleanup-account.sh` |
+| 13 | （1.3.0）Cognito Access Token 1 小時到期，Lab 4–7 實測超過 1 小時 | Lab 後段 401 | 以 Refresh Token 自動換新（`lib.sh` 的 `token()`） |
 
 ## 導入到企業／金融場景的建議
 

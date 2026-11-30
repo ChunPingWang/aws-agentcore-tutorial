@@ -2,12 +2,38 @@
 
 > [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)・[Lab 8–10 概覽](09-lab8-10-overview.md)
 
-> ⚠️ **版本說明**：本頁的指令與程式碼已更新為現行工作坊（AgentCore CLI `1.3.0`，2026-11-30 比對）。截圖攝於 2026-11-01 以 CLI `0.30.0` 實測，畫面上的指令與輸出可能與現行版本不同；1.3.0 版指令尚未重新實測。
+> ✅ **實測狀態**：本頁指令已於 2026-11-30 以 AgentCore CLI `1.3.0` 在全新 AWS 帳號（us-east-1、CloudShell）重新執行並通過，完整輸出見 [`logs/lab4.log`](logs/lab4.log)。下方截圖仍是 2026-11-01 以 CLI `0.30.0` 拍攝，畫面上的指令可能不同，**請以文字中的指令與「1.3.0 實測結果」一節為準**。
 
 - Runtime 與 Gateway 都改用 Cognito JWT
 - 現行工作坊把 Traces／Logs／CloudWatch 觀測移到 Lab 5；本頁保留當時的截圖供對照
 
 對應腳本：[`scripts/lab4.sh`](../scripts/lab4.sh)
+
+## ✅ 1.3.0 實測結果（2026-11-30）
+
+| 檢查項目 | 預期 | 實測 |
+|---|---|---|
+| 測試使用者與 Token | 由操作者本人執行 `lab4-user-token.sh` | ✅ 同時保存 Refresh Token，之後 Lab 5–7 自動續期 |
+| Runtime 改用 CUSTOM_JWT 並部署 | deployed | ✅ |
+| 帶 Token 呼叫 | 正常回答 | ✅ 回答 electronics 退貨政策 |
+| 不帶 Token（CLI） | 被拒絕 | ✅ `Error: CUSTOM_JWT Runtime requires --bearer-token`（CLI 本機檢查） |
+| 不帶 Token（直接呼叫 REST API） | AWS 拒絕 | ✅ **HTTP 401** `Missing Authentication Token` |
+| 假 Token（REST API） | AWS 拒絕 | ✅ **HTTP 403** `OAuth authorization failed: Failed to parse token` |
+| Gateway 以 JWT 重建（`my-gateway` → `my-gateway-secure`） | deployed，保固查詢仍可用 | ✅ PROD-001 保固有效至 2027-03-01 |
+| 同一 session 問「Do you remember my name?」 | 記得 Sarah | ✅ `Yes, I do! Your name is Sarah.` |
+
+> 💡 **初學者重點**
+> - **JWT 是什麼？** 使用者登入 Cognito 後拿到的一張「數位通行證」，裡面有使用者 ID（`sub`）與到期時間，並由 Cognito 簽章。Runtime 用 Cognito 的 discovery URL 取得公鑰驗證簽章，偽造或過期的 Token 都會被拒絕。
+> - **為什麼 CLI 的拒絕不算數？** `agentcore invoke` 發現 Runtime 需要 JWT 就直接在本機報錯，請求根本沒送出。實測另外用 curl 直接打 REST API，才確認 AWS 端回 401／403。驗證安全機制時，要測「伺服器端」。
+> - **身分從哪裡來？** Lab 2 用可被偽造的自訂 Header；這裡改由 `main_runtime_jwt.py` 從已驗證的 JWT 取出 `sub` 當記憶的 actorId。
+> - **Token 一路傳到 Gateway**：Agent 呼叫 Gateway 時帶上同一張使用者 Token，所以 Gateway 也知道「是誰」在用工具，Lab 7 的 Policy 就是靠這個判斷。
+
+> ⚠️ **實測調整**
+> - 原本 `lab4.sh` 在找不到 Token 時會自動執行 `lab4-user-token.sh`。測試帳密屬於操作者，現在改成找不到 Token 就停止並提示，由本人執行。
+> - Cognito 的 Access Token 1 小時到期，而 Lab 4–7 實測合計超過 1 小時。`lib.sh` 的 `token()` 現在會在剩不到 5 分鐘時用 Refresh Token 自動換新，不必重新輸入密碼。
+
+完整輸出：[`logs/lab4.log`](logs/lab4.log)
+
 
 ## Step 1–2：status 與 traces（traces 現屬 Lab 5）
 

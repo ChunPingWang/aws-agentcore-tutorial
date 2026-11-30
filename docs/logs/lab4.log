@@ -1,0 +1,114 @@
+# 2026-11-30 實測：./scripts/lab4.sh（AgentCore CLI 1.3.0）。耗時約 13 分鐘（兩次部署）。
+# 執行前由帳號擁有者本人執行 ./scripts/lab4-user-token.sh 建立 Cognito 測試使用者並取得 Token。
+# uv 進度列已節錄。最後一段「REST API 驗證」是實測時另外執行的，已加入 lab4.sh。
+Script started on 2026-11-30 06:05:22+00:00
+
+==> Step 1：確認部署狀態
+runtime CustomerSupport: deployed
+memory SharedMemory: deployed
+gateway my-gateway: deployed
+
+==> Step 2：Runtime 改用 Cognito JWT
+Resolved 115 packages in 145ms
+Built customersupport @ file:///tmp/workshop/CustomerSupport/app/CustomerSupport
+Installed 1 package in 0.92ms
+✓ synthesizing CloudFormation templates
+built project 'CustomerSupport'
+✓ verifying AWS account ************
+✓ checking deployed workload build modes
+✓ enabling CloudWatch Transaction Search
+✓ deploying AgentCore-CustomerSupport-default (usually takes a few minutes)
+deployed project 'CustomerSupport' to target 'default'
+next step:
+agentcore invoke
+
+==> 以 Cognito 測試使用者的 Token 呼叫（Token 由 lab4-user-token.sh 產生）
+For electronics, here's our return policy:
+
+- **Return Window:** 30 days from the date of purchase
+- **Condition Requirements:** Items must be in original packaging and either unused or defective
+- **Refund:** You'll receive a full refund to your original payment method
+
+This gives you a full month to make sure your electronics purchase works perfectly for you! If the item is defective, we'll still accept it even if it's been used.
+
+Is there anything else you'd like to know about returns or can I help you with anything else?
+--- 不帶 Token（應被拒絕）---
+Error: CUSTOM_JWT Runtime requires --bearer-token
+   ↑ 這是 CLI 在本機先擋下，還沒送到 AWS。要確認 AWS 端也會拒絕，見最後的 REST API 驗證。
+
+==> Step 3：Gateway 改用 JWT（移除後重建）
+removed gateway with name 'my-gateway' from project
+✓ reading project spec file at '/tmp/workshop/CustomerSupport/agentcore/agentcore.json'
+✓ updating project spec file at '/tmp/workshop/CustomerSupport/agentcore/agentcore.json'
+added Gateway 'my-gateway-secure' to 'CustomerSupport'
+added Target 'WarrantyCheck' to Gateway 'my-gateway-secure' in 'CustomerSupport'
+added Connector Target 'WebSearch' to Gateway 'my-gateway-secure' in 'CustomerSupport'
+built project 'CustomerSupport'
+deployed project 'CustomerSupport' to target 'default'
+next step:
+agentcore invoke
+Great news! Here's the warranty information for **PROD-001 (Wireless Headphones)**:
+
+- **Warranty Duration:** 12 months
+- **Status:** Active ✓
+- **Expiration Date:** March 1, 2027
+
+Your warranty is currently active and will remain valid until March 1, 2027. This means the product is covered under warranty for any manufacturing defects or issues.
+
+Is there anything else you'd like to know about this product or how to make a warranty claim?
+
+==> Step 4：產生測試流量（供 Lab 5 觀測與評估）
+### Hi, my name is Sarah and I recently bought a USB-C Hub
+Hello Sarah! Welcome, and thank you for your recent purchase of a USB-C Hub!
+
+How can I help you today? Are you looking for information about your USB-C Hub, such as:
+- Return policy details
+- Warranty information
+- Product specifications or features
+- Troubleshooting assistance
+- Or something else?
+
+Please let me know what you need, and I'll be happy to assist you! 😊
+### What's the return policy for accessories?
+Here's the return policy for accessories:
+
+**Return Window:** 14 days from purchase
+**Condition Requirements:** Must be in original packaging and unused
+**Refund Type:** Store credit or exchange
+
+So if you need to return your USB-C Hub, you have 14 days from the date of purchase to do so, as long as it's still in its original packaging and hasn't been used. You'll receive either store credit or can exchange it for another item.
+
+Is there anything else you'd like to know about the return process, or can I help you with anything else regarding your USB-C Hub?
+### Tell me about the USB-C Hub
+Here's the information about the USB-C Hub:
+
+**Product:** USB-C Hub (PROD-004)
+**Price:** $54.99
+**Description:** 7-in-1 USB-C hub with HDMI, USB-A, SD card reader, and ethernet
+
+This hub offers versatile connectivity with multiple ports to expand your device's capabilities. It includes HDMI for video output, USB-A ports for connecting peripherals, an SD card reader for easy file transfers, and an ethernet port for a stable wired internet connection.
+
+Is there anything specific about the USB-C Hub you'd like to know more about, such as compatibility, warranty information, or how to use any of its features?
+### Check the warranty for PROD-002
+Here's the warranty information for PROD-002:
+
+**Product:** Smart Watch
+**Warranty Duration:** 24 months (2 years)
+**Status:** Active ✓
+**Expiration Date:** January 15, 2028
+
+The warranty for this Smart Watch is currently active and will remain valid until January 15, 2028. This means it's covered for any manufacturing defects or issues during this period.
+
+Is there anything else you'd like to know about this warranty or anything else I can help you with today, Sarah?
+### Do you remember my name?
+Yes, I do! Your name is Sarah. 😊
+
+Is there anything else I can help you with today?
+
+Script done on 2026-11-30 06:18:00+00:00 [COMMAND_EXIT_CODE="0"]
+
+==> REST API 驗證：AWS 端是否真的拒絕（2026-11-30 06:19 實測）
+NO_TOKEN=401
+{"jsonrpc":"2.0","error":{"code":-32001,"message":"Missing Authentication Token"}}
+BAD_TOKEN=403
+{"message":"OAuth authorization failed: Failed to parse token"}

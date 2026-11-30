@@ -2,12 +2,44 @@
 
 > [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)・[Lab 8–10 概覽](09-lab8-10-overview.md)
 
-> ⚠️ **版本說明**：本頁的指令與程式碼已更新為現行工作坊（AgentCore CLI `1.3.0`，2026-11-30 比對）。截圖攝於 2026-11-01 以 CLI `0.30.0` 實測，畫面上的指令與輸出可能與現行版本不同；1.3.0 版指令尚未重新實測。
+> ✅ **實測狀態**：本頁指令已於 2026-11-30 以 AgentCore CLI `1.3.0` 在全新 AWS 帳號（us-east-1、CloudShell）重新執行並通過，完整輸出見 [`logs/lab7.log`](logs/lab7.log)。下方截圖仍是 2026-11-01 以 CLI `0.30.0` 拍攝，畫面上的指令可能不同，**請以文字中的指令與「1.3.0 實測結果」一節為準**。
 
 - 規則放在 Gateway 邊界，不寫在 Agent 程式裡
 - 確定性執行、可稽核、不需重新部署 Agent
 
 對應腳本：[`scripts/lab7.sh`](../scripts/lab7.sh)
+
+## ✅ 1.3.0 實測結果（2026-11-30）
+
+| 情境 | 預期 | 實測 |
+|---|---|---|
+| 尚無 Policy，$500 退款 | 直接核准（這就是風險） | ✅ `Status: Approved` |
+| Policy Engine（enforce）＋ `refund_limit_policy`、`warranty_check_policy` | 部署成功 | ✅ |
+| $50 退款（商品損壞） | 核准 | ✅ Approved |
+| $500 退款、沒給理由 | — | Agent 先追問理由，**還沒呼叫工具** |
+| $500 退款、理由是 defective | 被擋 | ✅ 兩次都回「unable to process … due to system restrictions」 |
+| 保固查詢 PROD-002 | 仍可使用 | ✅（有 `warranty_check_policy` 的 permit） |
+| Bonus：$50、理由 defective | 核准 | ✅ |
+| Bonus：$50、理由 changed my mind | 被 `refund_reason_policy` 擋 | ✅ |
+
+日誌中 Gateway 回給 Agent 的拒絕原因：
+
+```
+Denied: Tool call not allowed due to policy enforcement [No policy applies to the request (denied by default).]
+Denied: Tool call not allowed due to policy enforcement [Policy evaluation denied due to refund_reason_policy-…]
+```
+
+> 💡 **初學者重點**
+> - **為什麼不把規則寫在 system prompt？** 第一個測試就是答案：沒有 Policy 時，模型照樣核准 $500。Prompt 是「建議」，模型可能不遵守；Policy 在 Gateway 上執行，工具呼叫沒通過就到不了 Lambda。
+> - **Cedar 的兩個關鍵字**：`permit` 是「符合條件才放行」，`forbid` 是「符合條件就禁止」，而且 forbid 永遠優先。enforce 模式下預設全部拒絕，所以保固查詢也要有自己的 permit，否則會一起被擋。
+> - **$500 為什麼是「denied by default」？** `refund_limit_policy` 只 permit `amount < 100`。$500 不符合任何 permit，就落到預設拒絕，不需要另外寫 forbid。
+> - **動作名稱**：`ProcessRefund___process_refund` 是「Target 名稱＋三個底線＋工具名稱」，和 Lab 3 日誌看到的格式相同。
+> - **測試要觸發工具**：沒給理由的 $500 問句，Agent 只是追問、沒呼叫工具，Policy 根本沒有機會判斷。驗證 Policy 時，要確認請求真的走到了工具呼叫。
+
+> ⚠️ **實測調整**：原本 `lab7.sh` 只送出沒有理由的 $500 問句，看不到 Policy 的效果。現在加上「帶理由再試 $500」，並在最後從日誌列出 Gateway 的拒絕原因。
+
+完整輸出：[`logs/lab7.log`](logs/lab7.log)
+
 
 ## Step 1：新增退款工具
 

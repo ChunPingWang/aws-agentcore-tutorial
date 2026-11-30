@@ -32,10 +32,12 @@ status
 
 step "Step 6：跨 Session 記憶測試"
 SESSION_A=$(uuid)
+echo "--- Session A（Sarah 自我介紹）---"
 invoke "My name is Sarah and I prefer email updates. I recently bought a Smart Watch." \
   --session-id "$SESSION_A" --header "$USER_HEADER: Sarah"
 sleep 120   # 等長期記憶擷取完成
 SESSION_B=$(uuid)
+echo "--- Session B（全新 session，仍是 Sarah）---"
 invoke "Do you know anything about me?" --session-id "$SESSION_B" --header "$USER_HEADER: Sarah"
 
 echo "--- Sarah 的長期記憶（SEMANTIC）---"

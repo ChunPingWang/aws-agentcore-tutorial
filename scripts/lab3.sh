@@ -31,8 +31,12 @@ agentcore deploy --yes
 
 step "Step 6：測試 Gateway 工具"
 SESSION_C=$(uuid)
+echo "--- 保固查詢（經 Gateway → Lambda）---"
 invoke "Check the warranty for product PROD-003"  --session-id "$SESSION_C" --header "$USER_HEADER: Sarah"
 invoke "Is the warranty still valid for PROD-002?" --session-id "$SESSION_C" --header "$USER_HEADER: Sarah"
 echo "--- Web Search（經 Gateway）---"
 invoke "Search for common Bluetooth headphone troubleshooting tips" --session-id "$SESSION_C" --header "$USER_HEADER: Sarah"
-agentcore logs runtime --name CustomerSupport --since 10m | grep -i websearch || echo "日誌中尚未看到 WebSearch 呼叫"
+# 日誌是 OpenTelemetry JSON，整行很長；只統計 Gateway 工具名稱（格式為「Target___工具」）出現的次數
+echo "--- 近 10 分鐘日誌中出現的 Gateway 工具 ---"
+agentcore logs runtime --name CustomerSupport --since 10m \
+  | grep -oE '[A-Za-z]+___[A-Za-z_]+' | sort | uniq -c || echo "日誌中尚未看到 Gateway 工具呼叫（日誌可能延遲 1–2 分鐘）"

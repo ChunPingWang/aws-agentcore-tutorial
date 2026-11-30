@@ -1,0 +1,67 @@
+# 2026-11-30 實測：./scripts/lab2.sh（AgentCore CLI 1.3.0）。耗時約 10 分鐘（部署約 7 分鐘＋等待記憶擷取 2 分鐘）。
+# 「Session A / Session B」兩行標示是本文件補上的，方便閱讀（腳本已同步加入）。
+Script started on 2026-11-30 05:40:16+00:00
+
+==> Step 1：新增 Memory 資源
+✓ reading project spec file at '/tmp/workshop/CustomerSupport/agentcore/agentcore.json'
+✓ updating project spec file at '/tmp/workshop/CustomerSupport/agentcore/agentcore.json'
+added memory 'SharedMemory' to 'CustomerSupport'
+
+==> Step 2–3：記憶 Session Manager 與新版 main.py
+
+==> Step 4：允許自訂 User-Id Header
+
+==> Step 5：部署
+✓ verifying AWS account ************
+✓ synthesizing CloudFormation templates
+✓ checking deployed workload build modes
+✓ enabling CloudWatch Transaction Search
+✓ deploying AgentCore-CustomerSupport-default (usually takes a few minutes)
+deployed project 'CustomerSupport' to target 'default'
+next step:
+agentcore invoke
+runtime CustomerSupport: deployed
+memory SharedMemory: deployed
+
+==> Step 6：跨 Session 記憶測試
+--- Session A（Sarah 自我介紹）---
+Hello Sarah! Welcome, and thank you for your recent Smart Watch purchase!
+
+I've noted that you prefer email updates. How can I help you today with your Smart Watch? Are you looking for:
+
+- Information about your product
+- Return policy details
+- Setup or troubleshooting assistance
+- Order status updates
+- Something else?
+
+Please let me know what you need, and I'll be happy to assist you!
+--- Session B（2 分鐘後、全新 session，仍是 Sarah）---
+Hello Sarah!
+
+Yes, I have some information about you from our system:
+
+- Your name is **Sarah**
+- You prefer to receive updates via **email**
+- You recently purchased a **Smart Watch**
+
+I'm here to help you with any questions you might have about your Smart Watch purchase or anything else related to our products and services. Is there anything specific I can assist you with today?
+--- Sarah 的長期記憶（SEMANTIC）---
+The user's name is Sarah.
+The user prefers email updates.
+The user recently bought a Smart Watch.
+--- 新使用者 Alex：不應取得 Sarah 的資料 ---
+I'd be happy to help you find information about your recent purchase! However, I don't have access to your order history or account information with the tools currently available to me.
+
+To assist you better, could you please provide:
+- Your order number, or
+- The product name or ID from your order confirmation
+
+Alternatively, if you'd like to check on your recent orders, I recommend:
+1. Logging into your account on our website and checking your order history
+2. Reviewing your order confirmation email
+3. Contacting our customer service team directly - they can access your account and provide specific order details
+
+Is there anything else I can help you with, such as product information or return policies?
+
+Script done on 2026-11-30 05:50:29+00:00 [COMMAND_EXIT_CODE="0"]

@@ -1,0 +1,91 @@
+# 2026-11-30 實測：./scripts/lab5.sh（AgentCore CLI 1.3.0）。耗時約 11 分鐘（部署＋等待 Trace 索引 5 分鐘）。
+# Step 4 的逐筆分數很長，這裡以「評估器摘要」取代（指令見文末）；腳本已改為直接印出摘要。
+Script started on 2026-11-30 06:19:57+00:00
+
+==> 觀測：Traces 與 Logs
+TRACE ID                         TIMESTAMP            SESSION ID
+6b0d15163a8c08483180c30011cac71e 2026-11-30 06:18:00Z f33a60be-e8bf-4d37-a9de-ca08c21c4e4a
+6b0d151028663d724ee4bcf5442eebaa 2026-11-30 06:17:57Z f33a60be-e8bf-4d37-a9de-ca08c21c4e4a
+6b0d150a28747668730fb16042e1be3f 2026-11-30 06:17:51Z f33a60be-e8bf-4d37-a9de-ca08c21c4e4a
+6b0d1504240524b30054ec4a0afc1549 2026-11-30 06:17:45Z f33a60be-e8bf-4d37-a9de-ca08c21c4e4a
+6b0d14fe5e645ac725742913369fe47b 2026-11-30 06:17:39Z f33a60be-e8bf-4d37-a9de-ca08c21c4e4a
+6b0d14f25fe4b90a4330c47d0b614548 2026-11-30 06:17:32Z 0d6b26b9-a9bf-4225-9304-82534a034b16
+6b0d13690cdc42ff161b673e445e3340 2026-11-30 06:10:59Z 57e8005d-1da4-4cf6-bac4-24c711616260
+6b0d1016599e93364d999b7a3f5b0ff0 2026-11-30 05:56:47Z 8fd60863-ce68-4d77-b1e4-5d6a10ced66d
+6b0d100f43c9bfd4175e6c710b2387f6 2026-11-30 05:56:36Z 8fd60863-ce68-4d77-b1e4-5d6a10ced66d
+6b0d1004528aa74f639685da343d6928 2026-11-30 05:56:30Z 8fd60863-ce68-4d77-b1e4-5d6a10ced66d
+   ↑ 每一次 invoke 都是一條 Trace；同一個 SESSION ID 代表同一段對話（例如 Lab 4 Step 4 的 5 個問句）
+
+==> Step 1–2：建立並部署線上評估
+✓ reading project spec file at '/tmp/workshop/CustomerSupport/agentcore/agentcore.json'
+✓ updating project spec file at '/tmp/workshop/CustomerSupport/agentcore/agentcore.json'
+added online-eval config 'QualityMonitor' to 'CustomerSupport'
+✓ verifying AWS account ************
+✓ synthesizing CloudFormation templates
+✓ checking deployed workload build modes
+✓ enabling CloudWatch Transaction Search
+✓ deploying AgentCore-CustomerSupport-default (usually takes a few minutes)
+deployed project 'CustomerSupport' to target 'default'
+next step:
+agentcore invoke
+runtime CustomerSupport: deployed
+memory SharedMemory: deployed
+online-eval QualityMonitor: deployed
+gateway my-gateway-secure: deployed
+
+==> Step 3：產生測試互動
+（5 個問句的回答節錄）
+Smart Watch：$249.99，保固 24 個月，有效至 2028-01-15
+耳機退貨（audio）：30 天；15 天內可全額退款，之後僅限瑕疵品換貨
+PROD-001 保固：12 個月，有效至 2027-03-01
+USB-C Hub：配件 14 天、需未使用＋原包裝、僅能換貨或購物金；保固有效至 2027-06-20
+能力說明：商品查詢、保固查詢、退貨政策；不能直接處理退款（此時還沒有退款工具，Lab 7 才加入）
+
+==> Step 4：隨需評估（等待 Trace 索引約數分鐘）
+Runtime ID: CustomerSupport_default_CustomerSupport-Oik5kNAwpL
+評估器摘要（--lookback-days 1，涵蓋當天 Lab 2–5 的所有 Trace）：
+Builtin.GoalSuccessRate n=9  avg=1     （以 session 為單位）
+Builtin.Correctness     n=19 avg=0.89  vals=[1,1,0,1,0.5,1,1,1,1,1,1,1,1,1,1,1,1,1,0.5]
+Builtin.Faithfulness    n=19 avg=0.91  vals=[1,1,0,1,0.75,0.75,1,1,1,1,1,1,1,1,1,1,1,1,0.75]
+Builtin.Conciseness     n=19 avg=0.42  vals=[0.5,0.5,0.5,0.5,0,0,0,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5]
+
+得 0 分的評語（節錄）：
+Builtin.Correctness: The context given only contains a single user message asking 'Do you know anything about me?'
+  with no prior system information, user profile, or tool output provided that would substantiate claims about
+  the user's name being Sarah, her communication preference
+Builtin.Faithfulness: ... The assistant's response fabricates specific details - name 'Sarah', email
+   ↑ 這是 Lab 2 的記憶測試：答案其實正確，但記憶內容沒有出現在 Trace 的對話裡，評估器看不到就判定為「捏造」
+Builtin.Conciseness: The user asked for 'common Bluetooth headphone troubleshooting tips.' The response delivers a
+  lengthy, heavily formatted list with multiple sections ...
+
+==> Step 5：提供標準答案（ground truth）再評一次 Correctness
+Yes, Sarah! I remember your name. 😊
+
+Is there anything I can help you with today? Whether you have questions about products, returns, warranties, or anything else, I'm here to assist!
+session: 21507cbf-25db-42dd-9718-396ef0e7bf3f / trace: 6b0d17f13d8291623a44ba5a4b67a757
+{
+  "value": 1,
+  "label": "Correct",
+  "explanation": "The agent response correctly identifies the customer's name as Sarah, which matches the expected response. The agent says 'Yes, Sarah! I remember your name.' which directly conveys the core factual content that the customer's name is Sarah. The additional friendly messaging and offer to help are supplementary details that don't contradict the expected response."
+}
+
+==> Step 7：線上評估日誌
+Online eval ID: CustomerSupport_default_QualityMonitor-6CJOPkDi5i
+（剛建立時沒有任何輸出：線上評估在 session 閒置結束後才評分）
+
+# 06:43（Lab 7 結束後）重查，依評估器摘要：
+Builtin.ToolSelectionAccuracy n=14 avg=1.00
+Builtin.GoalSuccessRate n=5 avg=1.00
+Builtin.Correctness n=16 avg=0.84
+Builtin.Conciseness n=16 avg=0.50
+# 範例紀錄（節錄）：
+{"gen_ai.evaluation.name":"Builtin.GoalSuccessRate","session.id":"0d6b26b9-a9bf-4225-9304-82534a034b16",
+ "gen_ai.evaluation.score.value":1.0,"gen_ai.evaluation.explanation":"The user requested a warranty check for PROD-001.
+ The assistant called the WarrantyCheck tool with the correct product_id, received the warranty details ..., and
+ accurately relayed this information to the user in a clear, well-formatted response. ..."}
+
+Script done on 2026-11-30 06:30:22+00:00 [COMMAND_EXIT_CODE="0"]
+
+# 摘要指令（已加入 lab5.sh）：
+# jq -r '[.. | objects | select(.evaluatorId)] | group_by(.evaluatorId)[]
+#   | "\(.[0].evaluatorId) n=\(length) avg=\((map(.value)|add/length*100|round)/100)"' eval-run.json

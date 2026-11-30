@@ -1,0 +1,60 @@
+# 2026-11-30 實測：清理（約 13 分鐘）
+# 1) DELETE_CDK_BOOTSTRAP=true ./scripts/99-cleanup.sh
+# 2) DISABLE_TRANSACTION_SEARCH=true ./scripts/99-cleanup-account.sh   ← 本次新增
+# 3) 最後的殘留檢查（實測時另外執行）
+
+==> 1/3 移除 AgentCore 資源
+removed all resources from project
+resource(s) removed from project. Code within app/ directory is left behind.
+✓ verifying AWS account ************
+✓ synthesizing CloudFormation templates
+✓ removing stack AgentCore-CustomerSupport-default
+removed project 'CustomerSupport' from target 'default'
+
+==> 2/3 刪除前置堆疊：agentcore-workshop-prereqs
+
+==> 3/3（選用）CDKToolkit
+
+==> 殘留檢查
+/aws/bedrock-agentcore/evaluations/results/CustomerSupport_default_QualityMonitor-…   /aws/bedrock-agentcore/runtimes/CustomerSupport_default_CustomerSupport-…-DEFAULT
+CloudWatch 日誌群組不會自動刪除，如需刪除請手動處理。
+   ↑ Runtime、Memory、Gateway 的清單都是空的，只剩日誌群組
+
+# 另外檢查發現：CDKToolkit 堆疊已刪除，但資產桶 cdk-hnb659fds-assets-************-us-east-1 仍在（CDK 以 Retain 保留）
+# → 新增 99-cleanup-account.sh 處理
+
+==> 1/3 CDK 資產桶
+已刪除 cdk-hnb659fds-assets-************-us-east-1
+
+==> 2/3 工作坊的日誌群組
+已刪除 /aws/bedrock-agentcore/evaluations/results/CustomerSupport_default_QualityMonitor-6CJOPkDi5i
+已刪除 /aws/bedrock-agentcore/runtimes/CustomerSupport_default_CustomerSupport-Oik5kNAwpL-DEFAULT
+已刪除 /aws/lambda/workshop-process-refund
+已刪除 /aws/lambda/workshop-warranty-check
+
+==> 3/3（選用）Transaction Search
+XRay    PENDING
+已刪除資源政策 TransactionSearchXRayAccess
+已刪除 aws/spans
+已刪除 /aws/application-signals/data
+
+==> 殘留檢查
+S3：沒有 CDK 資產桶
+日誌：沒有工作坊的日誌群組
+XRay    PENDING
+
+# 最終檢查（bedrock-agentcore-control 各 list API 的筆數）
+list-agent-runtimes: 0
+list-memories: 0
+list-gateways: 0
+list-policy-engines: 0
+list-online-evaluation-configs: 0
+list-workload-identities: 0
+list-oauth2-credential-providers: 0
+list-api-key-credential-providers: 0
+ECR 儲存庫：無
+SSM /app/customersupport/*：0
+Cognito User Pool：無
+Lambda：無
+CloudFormation：只剩與本教材無關的既有堆疊
+IAM 角色（名稱含 CustomerSupport / workshop / cdk-hnb659fds）：無

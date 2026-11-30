@@ -36,7 +36,13 @@ echo "Runtime ID: $RUNTIME_ID"
 agentcore eval ondemand evaluate --agent "$RUNTIME_ID" \
   --evaluators Builtin.GoalSuccessRate Builtin.Correctness Builtin.Faithfulness Builtin.Conciseness \
   --lookback-days 1 --json > "$PROJECT_PARENT/eval-run.json"
-jq -r '.. | objects | select(.evaluatorId) | "\(.evaluatorId) \(.value) \(.label // "")"' "$PROJECT_PARENT/eval-run.json"
+# 每條 Trace 每個評估器各一筆分數；先看各評估器的平均，再看得 0 分的評語
+echo "--- 評估器摘要 ---"
+jq -r '[.. | objects | select(.evaluatorId)] | group_by(.evaluatorId)[]
+  | "\(.[0].evaluatorId) n=\(length) avg=\((map(.value)|add/length*100|round)/100)"' "$PROJECT_PARENT/eval-run.json"
+echo "--- 得 0 分的評語（節錄）---"
+jq -r '.. | objects | select(.evaluatorId and .value == 0) | "\(.evaluatorId): \(.explanation // "" | .[0:200])"' \
+  "$PROJECT_PARENT/eval-run.json"
 
 step "Step 5：提供標準答案（ground truth）再評一次 Correctness"
 SESSION_MEM=$(uuid)
@@ -63,4 +69,8 @@ step "Step 7：線上評估日誌"
 OE_ID=$(agentcore eval online-eval list --json \
   | jq -r '.onlineEvaluationConfigs[] | select(.onlineEvaluationConfigName | contains("QualityMonitor")) | .onlineEvaluationConfigId')
 echo "Online eval ID: $OE_ID"
-agentcore eval online-eval logs --id "$OE_ID" --since 30m
+# 線上評估在 session 閒置結束（約 15 分鐘）後才評分，剛跑完通常是空的；稍後再執行這一行即可
+agentcore eval online-eval logs --id "$OE_ID" --since 60m | sed -E 's/^[^ ]+ +//' \
+  | jq -r 'select(.attributes) | .attributes | [."gen_ai.evaluation.name", ."gen_ai.evaluation.score.value"] | @tsv' \
+  | awk -F'\t' '{n[$1]++; s[$1]+=$2} END {for (k in n) printf "%s n=%d avg=%.2f\n", k, n[k], s[k]/n[k]}' \
+  || true

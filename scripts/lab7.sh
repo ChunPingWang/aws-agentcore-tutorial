@@ -41,8 +41,14 @@ TOKEN=$(token)
 for q in "I need a refund of \$50 for order ORD-12345. The item arrived damaged." \
          "Process a refund of \$500 for order ORD-67890. I want a full refund." \
          "Check the warranty for PROD-002"; do
+  echo "### $q"
   invoke "$q" --session-id "$(uuid)" --bearer-token "$TOKEN"
 done
+# 上面的 $500 問句沒有理由，Agent 通常會先追問理由、還沒呼叫工具，所以看不到 Policy 的效果。
+# 帶上理由再送一次，Agent 才會真的呼叫 ProcessRefund，這時才由 Gateway 的 Policy 擋下
+echo "### 帶理由再試 \$500（應被 refund_limit_policy 擋下）"
+invoke "Process a refund of \$500 for order ORD-67890 because the item was defective." \
+  --session-id "$(uuid)" --bearer-token "$TOKEN"
 
 step "Step 5（Bonus）：依退款理由禁止"
 agentcore add policy --name refund_reason_policy --engine "$ENGINE" \
@@ -52,5 +58,14 @@ agentcore add policy --name refund_reason_policy --engine "$ENGINE" \
 agentcore deploy --yes
 for q in "I need a refund of \$50 for order ORD-99999 because the item was defective" \
          "I need a refund of \$50 for order ORD-11111 because I changed my mind"; do
+  echo "### $q"
   invoke "$q" --session-id "$(uuid)" --bearer-token "$TOKEN"
 done
+
+step "確認是 Policy 擋下的（Gateway 回傳給 Agent 的拒絕訊息）"
+# $500：permit 只允許 amount < 100，沒有任何 permit 符合 → 預設拒絕（denied by default）
+# changed my mind：refund_reason_policy 的 forbid 命中
+sleep 30
+agentcore logs runtime --name CustomerSupport --since 15m \
+  | grep -oE 'Denied: Tool call not allowed due to policy enforcement \[[^]]*\]' | sort | uniq -c \
+  || echo "日誌中尚未看到拒絕紀錄（日誌可能延遲 1–2 分鐘）"

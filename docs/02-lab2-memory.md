@@ -2,12 +2,40 @@
 
 > [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)・[Lab 8–10 概覽](09-lab8-10-overview.md)
 
-> ⚠️ **版本說明**：本頁的指令與程式碼已更新為現行工作坊（AgentCore CLI `1.3.0`，2026-11-30 比對）。截圖攝於 2026-11-01 以 CLI `0.30.0` 實測，畫面上的指令與輸出可能與現行版本不同；1.3.0 版指令尚未重新實測。
+> ✅ **實測狀態**：本頁指令已於 2026-11-30 以 AgentCore CLI `1.3.0` 在全新 AWS 帳號（us-east-1、CloudShell）重新執行並通過，完整輸出見 [`logs/lab2.log`](logs/lab2.log)。下方截圖仍是 2026-11-01 以 CLI `0.30.0` 拍攝，畫面上的指令可能不同，**請以文字中的指令與「1.3.0 實測結果」一節為準**。
 
 - Memory：SEMANTIC（事實）＋SUMMARIZATION（摘要）
 - 以 Custom-User-Id Header 區隔使用者
 
 對應腳本：[`scripts/lab2.sh`](../scripts/lab2.sh)
+
+## ✅ 1.3.0 實測結果（2026-11-30）
+
+| 檢查項目 | 預期 | 實測 |
+|---|---|---|
+| `agentcore add memory` | `added memory 'SharedMemory'` | ✅ |
+| 部署 | `runtime …: deployed`、`memory SharedMemory: deployed` | ✅ 約 7 分鐘（建立 Memory 是最慢的部分） |
+| Session A：Sarah 自我介紹 | 一般回應 | ✅ |
+| 等 2 分鐘，全新 Session B 問「Do you know anything about me?」 | 記得名字、偏好 email、買了 Smart Watch | ✅ 三項都答對 |
+| 讀回長期記憶（`/users/Sarah/facts`） | 擷取出的事實 | ✅ 3 筆（見下方） |
+| 換成 Alex 問「What did I just buy?」 | 不知道，且不能洩漏 Sarah 的資料 | ✅ 請對方提供訂單編號 |
+
+SEMANTIC 策略從對話中擷取出的事實（`agentcore memory record list`）：
+
+```
+The user's name is Sarah.
+The user prefers email updates.
+The user recently bought a Smart Watch.
+```
+
+> 💡 **初學者重點**
+> - **短期記憶 vs 長期記憶**：同一個 `--session-id` 內本來就記得上下文（Session 延續）；Memory 的價值是「換了 session、甚至 Runtime 重啟後仍記得」。所以測試刻意用全新的 Session B。
+> - **為什麼要等 2 分鐘？** 長期記憶是非同步擷取的：對話先存成事件，背景再整理成事實。立刻問可能還查不到。
+> - **Namespace 隔離**：記憶存在 `/users/{actorId}/facts`，Sarah 與 Alex 的 actorId 不同，所以互相看不到。
+> - **安全提醒**：這裡的 actorId 來自自訂 Header，呼叫端可以任意填寫。Lab 4 會改成從 JWT 取得。
+
+完整輸出：[`logs/lab2.log`](logs/lab2.log)
+
 
 ## Step 1–4：新增 Memory 與允許自訂 Header
 

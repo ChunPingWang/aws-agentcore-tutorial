@@ -2,13 +2,66 @@
 
 > [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)・[Lab 8–10 概覽](09-lab8-10-overview.md)
 
-> ⚠️ **版本說明**：本頁的指令與程式碼已更新為現行工作坊（AgentCore CLI `1.3.0`，2026-11-30 比對）。截圖攝於 2026-11-01 以 CLI `0.30.0` 實測，畫面上的指令與輸出可能與現行版本不同；1.3.0 版指令尚未重新實測。
+> ✅ **實測狀態**：本頁指令已於 2026-11-30 以 AgentCore CLI `1.3.0` 在全新 AWS 帳號（us-east-1、CloudShell）重新執行並通過，完整輸出見 [`logs/lab5.log`](logs/lab5.log)。下方截圖仍是 2026-11-01 以 CLI `0.30.0` 拍攝，畫面上的指令可能不同，**請以文字中的指令與「1.3.0 實測結果」一節為準**。
 
 - 線上評估：持續抽樣打分數
 - 隨需評估：針對一段時間的 Session 批次評分
 - 現行工作坊的 Lab 5 名為「Observing Agent in CloudWatch Omni」，分三頁：Traces／Logs、Continuous evaluation、Inspect with Omni。Omni 的網頁與 IDE 操作本 repo 未實作
 
 對應腳本：[`scripts/lab5.sh`](../scripts/lab5.sh)
+
+## ✅ 1.3.0 實測結果（2026-11-30）
+
+| 檢查項目 | 預期 | 實測 |
+|---|---|---|
+| `agentcore traces runtime list` | 列出 Trace 與 Session | ✅ 每次 invoke 一條 Trace |
+| 新增並部署線上評估 `QualityMonitor` | `online-eval QualityMonitor: deployed` | ✅ |
+| 5 筆測試互動 | 正常回答 | ✅ |
+| 隨需評估（`eval ondemand evaluate`，回看 1 天） | 每個評估器都有分數 | ✅ 19 條 Trace、9 個 Session |
+| 提供標準答案再評 Correctness | `Correct` | ✅ `value: 1`、`label: Correct` |
+| 線上評估日誌 | 有評分紀錄 | ✅ 剛跑完是空的；約 25 分鐘後（Lab 7 結束時）重查已有紀錄，見下方 |
+
+隨需評估的摘要（涵蓋當天 Lab 2–5 的全部流量）：
+
+| 評估器 | 筆數 | 平均 | 說明 |
+|---|---|---|---|
+| GoalSuccessRate | 9（session） | **1.00** | 每段對話都達成目標 |
+| Correctness | 19（trace） | **0.89** | 唯一的 0 分是 Lab 2 記憶測試，見下方 |
+| Faithfulness | 19 | **0.91** | 同上 |
+| Conciseness | 19 | **0.42** | 回答普遍偏長、格式繁複（客服 Agent 的通病） |
+
+線上評估（`QualityMonitor`，取樣 100%）在 Lab 7 結束時的紀錄摘要，涵蓋 Lab 5 之後的流量：
+
+| 評估器 | 筆數 | 平均 |
+|---|---|---|
+| ToolSelectionAccuracy | 14 | **1.00** |
+| GoalSuccessRate | 5 | **1.00** |
+| Correctness | 16 | **0.84** |
+| Conciseness | 16 | **0.50** |
+
+其中一筆評語：*The user requested a warranty check for PROD-001. The assistant called the WarrantyCheck tool with the correct product_id … The response matches the tool output exactly*。
+
+摘要指令（日誌每行是「時間＋JSON」）：
+
+```bash
+agentcore eval online-eval logs --id "$OE_ID" --since 90m | sed -E 's/^[^ ]+ +//' \
+  | jq -r 'select(.attributes) | .attributes | [."gen_ai.evaluation.name", ."gen_ai.evaluation.score.value"] | @tsv' \
+  | awk -F'	' '{n[$1]++; s[$1]+=$2} END {for (k in n) printf "%s n=%d avg=%.2f
+", k, n[k], s[k]/n[k]}'
+```
+
+> 💡 **初學者重點**
+> - **Trace、Span、Session**：一次 invoke 是一條 Trace；Trace 裡的每個步驟（呼叫模型、呼叫工具）是 Span；同一個 `--session-id` 的多條 Trace 組成一個 Session。評估器依類型對 Trace 或 Session 打分。
+> - **線上 vs 隨需評估**：線上評估是「持續抽樣監控正式流量」；隨需評估是「現在就對指定範圍打分」，適合改完 prompt 後立即比較。
+> - **LLM-as-a-judge 的盲點（實測最有價值的發現）**：Lab 2 問「Do you know anything about me?」，Agent 正確回答 Sarah 的資料，卻得到 Correctness 0、Faithfulness 0，評語是「回答捏造了名字與聯絡偏好」。原因是長期記憶在模型呼叫前注入，評估器只看得到 Trace 中的使用者訊息，看不到記憶內容。分數低不一定代表 Agent 錯，要讀評語。
+> - **標準答案（ground truth）**：Step 5 告訴評估器「正確答案是 The customer's name is Sarah」，同樣的記憶題就得到 Correct。需要精準判斷時，提供標準答案比讓評估器自己推測可靠。
+
+> ⚠️ **實測調整**
+> - `lab5.sh` 原本逐行印出 70 多筆分數，改為先印各評估器的平均，再列出得 0 分的評語。
+> - 線上評估要等 session 閒置結束（約 15 分鐘）才會評分，所以 Step 7 剛跑完是空的。腳本最後一行可以稍後單獨再執行。
+> - 現行工作坊的 Lab 5 以 CloudWatch Omni 檢視遙測；本 repo 以 CLI 驗證，未建立 Omni（避免額外的 IAM 角色與帳號層級設定）。
+
+完整輸出：[`logs/lab5.log`](logs/lab5.log)
 
 ## 觀測：Traces 與 Logs（由 Lab 4 移入）
 
@@ -76,7 +129,7 @@ agentcore eval ondemand evaluate \
   --lookback-days 1
 ```
 
-## Step 4b：提供標準答案再評分（現行工作坊新增，本次未實測）
+## Step 4b：提供標準答案再評分（1.3.0 實測通過：Correct）
 
 - 問「Do you remember my name?」並找出該次的 Trace ID
 - 不給參考答案時，評審看不到答案來自記憶，可能把正確回答判成幻覺

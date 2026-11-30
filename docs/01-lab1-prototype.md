@@ -2,13 +2,46 @@
 
 > [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)・[Lab 8–10 概覽](09-lab8-10-overview.md)
 
-> ⚠️ **版本說明**：本頁的指令與程式碼已更新為現行工作坊（AgentCore CLI `1.3.0`，2026-11-30 比對）。截圖攝於 2026-11-01 以 CLI `0.30.0` 實測，畫面上的指令與輸出可能與現行版本不同；1.3.0 版指令尚未重新實測。
+> ✅ **實測狀態**：本頁指令已於 2026-11-30 以 AgentCore CLI `1.3.0` 在全新 AWS 帳號（us-east-1、CloudShell）重新執行並通過，完整輸出見 [`logs/lab1.log`](logs/lab1.log)、[`logs/lab1-local.log`](logs/lab1-local.log)。下方截圖仍是 2026-11-01 以 CLI `0.30.0` 拍攝，畫面上的指令可能不同，**請以文字中的指令與「1.3.0 實測結果」一節為準**。
 
 - agentcore create（空專案）→ add runtime → 自己寫 Agent → agentcore dev 本機測試
 - agentcore deploy → Runtime deployed
 - 這一版的 Lab 1 沒有網路搜尋；網搜在 Lab 3 經 Gateway 加入
 
 對應腳本：[`scripts/lab1.sh`](../scripts/lab1.sh)
+
+## ✅ 1.3.0 實測結果（2026-11-30）
+
+| 檢查項目 | 預期 | 實測 |
+|---|---|---|
+| `agentcore create` + `add runtime` | 建立空專案、註冊 Python Runtime | ✅ `added runtime "CustomerSupport" (Python, HTTP)` |
+| 三個檔案驗證 | 兩行 `OK:` 加上模型 ID | ✅ `OK: main.py parses`、`OK: load.py parses` |
+| 本機測試（`agentcore dev` + `invoke --local`） | 依問題呼叫對應工具 | ✅ 4 個問句共呼叫 4 次工具（見下表） |
+| `agentcore deploy` | Runtime 變成 deployed | ✅ 約 7 分鐘（含第一次 CDK bootstrap） |
+| 雲端呼叫 `What can you do?` | 說明自己能查商品與退貨政策 | ✅ |
+
+本機測試時 dev server 記錄的工具呼叫（[`scripts/lab1-local.sh`](../scripts/lab1-local.sh) 自動化了工作坊的「兩個終端機」流程）：
+
+| 問句 | 呼叫的工具 | 回答重點 |
+|---|---|---|
+| What is the return policy for electronics? | `get_return_policy` | 30 天、需原包裝、全額退款 |
+| Tell me about the Wireless Headphones (PROD-001) | `get_product_info` | $79.99、audio、保固 12 個月 |
+| I bought a Smart Watch (PROD-002)… return policy? | `get_product_info` → `get_return_policy` | 先查出類別是 electronics，再查政策 |
+| Search for common Bluetooth headphone troubleshooting tips | （無） | 表示沒有疑難排解工具，建議聯絡技術支援 |
+
+> 💡 **初學者重點**
+> - **Runtime 是什麼？** 把你寫的 `main.py` 放到 AWS 管理的環境執行，你不用管伺服器、容器或擴充。`agentcore deploy` 背後用 CDK 產生 CloudFormation，建立 IAM 角色與 Runtime。
+> - **`@tool` 就是工具。** 一般的 Python 函式加上 `@tool`，docstring 會變成給模型看的說明，模型依說明決定要不要呼叫。第三個問句可以看到模型自己決定「先查商品、再查政策」。
+> - **為什麼最後一題答不出來？** 這時 Agent 只有兩個本地工具，沒有網路搜尋。這是刻意的，Lab 3 會加上。
+
+> ⚠️ **實測踩到的坑**
+> - 新開的 CloudShell 分頁要先 `source ~/.agentcore-env`，否則會出現 `agentcore: command not found`。
+> - `agentcore dev` 需要真正的終端機：直接 `agentcore dev &` 丟到背景會被暫停，日誌是空的。手動測試請照工作坊開兩個終端機；要自動化請用 `scripts/lab1-local.sh`（以 `setsid script` 提供虛擬終端機）。
+> - 部署訊息 `skipping Transaction Search … status is PENDING` 是正常的：前置步驟已開啟，CLI 就略過。
+> - 這個帳號 Sonnet 5.5 的 `agreementAvailability` 仍是 `NOT_AVAILABLE`，所以預設使用 Sonnet 4.5（`MODEL=sonnet45`）。
+
+完整輸出：[`logs/lab1.log`](logs/lab1.log)（部署）、[`logs/lab1-local.log`](logs/lab1-local.log)（本機測試）
+
 
 ## Step 1：agentcore create 建立專案
 

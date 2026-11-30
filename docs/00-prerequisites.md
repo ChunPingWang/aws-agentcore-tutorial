@@ -2,7 +2,7 @@
 
 > [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)・[Lab 8–10 概覽](09-lab8-10-overview.md)
 
-> ⚠️ **版本說明**：本頁的指令與程式碼已更新為現行工作坊（AgentCore CLI `1.3.0`，2026-11-30 比對）。截圖攝於 2026-11-01 以 CLI `0.30.0` 實測，畫面上的指令與輸出可能與現行版本不同；1.3.0 版指令尚未重新實測。
+> ✅ **實測狀態**：本頁指令已於 2026-11-30 以 AgentCore CLI `1.3.0` 在全新 AWS 帳號（us-east-1、CloudShell）重新執行並通過，完整輸出見 [`logs/00-setup.log`](logs/00-setup.log)。下方截圖仍是 2026-11-01 以 CLI `0.30.0` 拍攝，畫面上的指令可能不同，**請以文字中的指令與「1.3.0 實測結果」一節為準**。
 
 - CloudShell 工具鏈（Node.js 22、uv、jq、AgentCore CLI 1.3.0）
 - 前置 CloudFormation 堆疊（Cognito、Lambda、SSM）
@@ -10,6 +10,69 @@
 - CloudWatch Omni（Lab 5 使用）
 
 對應腳本：[`scripts/00-setup-cloudshell.sh`](../scripts/00-setup-cloudshell.sh)
+
+## ✅ 1.3.0 實測結果（2026-11-30）
+
+在全新帳號、以具管理權限的 IAM 使用者開啟 CloudShell（us-east-1），依序執行：
+
+```bash
+# 1. 取得教材（實測時 scripts/*.sh 沒有執行權限，已在 repo 修正；舊 clone 請先 chmod）
+git clone https://github.com/ChunPingWang/aws-agentcore-tutorial.git ~/tutorial
+cd ~/tutorial && chmod +x scripts/*.sh
+
+# 2. 前置堆疊（與工作坊 Part 3 的 Launch Stack 按鈕相同，改用 CLI 建立）
+aws cloudformation create-stack --stack-name agentcore-workshop-prereqs \
+  --template-url https://ws-assets-prod-iad-r-iad-ed304a55c2ca1aee.s3.us-east-1.amazonaws.com/c770f35f-90a9-4e02-8985-4ef912bddb77/prereqs.yaml \
+  --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM
+aws cloudformation wait stack-create-complete --stack-name agentcore-workshop-prereqs
+
+# 3. 工具鏈
+./scripts/00-setup-cloudshell.sh
+source ~/.agentcore-env          # 每開一個新的 CloudShell 分頁都要執行一次
+```
+
+| 檢查項目 | 預期 | 實測 |
+|---|---|---|
+| 前置堆疊 | `CREATE_COMPLETE`，建立 SSM 參數 | ✅ 約 2 分鐘，10 個 `/app/customersupport/agentcore/*` 參數（含 Lab 7 的 `refund_lambda_arn`） |
+| 工具鏈 | Node 22、uv、jq、AgentCore CLI `1.3.0` | ✅ `v22.23.5`、`uv 0.13.10`、`jq-1.8.1`、`1.3.0` |
+| Transaction Search（CLI） | 目的地改為 CloudWatch Logs | ⚠️ 需先加 CloudWatch Logs 資源政策，見下方 |
+| 模型存取 | Sonnet 4.5 可用 | ✅ `AUTHORIZED / AVAILABLE`；Sonnet 5.5 的 agreement 為 `NOT_AVAILABLE` |
+
+### 以 CLI 開啟 Transaction Search（實測踩到的坑）
+
+工作坊 Part 4 的 Option B 只寫了 `update-indexing-rule`。在全新帳號直接執行 `aws xray update-trace-segment-destination --destination CloudWatchLogs` 會失敗：
+
+```
+AccessDeniedException: XRay does not have permission to call PutLogEvents on the aws/spans Log Group.
+```
+
+原因是 X-Ray 需要寫入 `aws/spans` 日誌群組的權限。主控台的 Option A 會自動處理；用 CLI 時要先加資源政策：
+
+```bash
+ACCT=$(aws sts get-caller-identity --query Account --output text)
+REGION=${AWS_REGION:-us-east-1}
+aws logs put-resource-policy --policy-name TransactionSearchXRayAccess --policy-document "{
+  \"Version\": \"2012-10-17\",
+  \"Statement\": [{
+    \"Sid\": \"TransactionSearchXRayAccess\", \"Effect\": \"Allow\",
+    \"Principal\": {\"Service\": \"xray.amazonaws.com\"}, \"Action\": \"logs:PutLogEvents\",
+    \"Resource\": [\"arn:aws:logs:$REGION:$ACCT:log-group:aws/spans:*\",
+                   \"arn:aws:logs:$REGION:$ACCT:log-group:/aws/application-signals/data:*\"],
+    \"Condition\": {\"ArnLike\": {\"aws:SourceArn\": \"arn:aws:xray:$REGION:$ACCT:*\"},
+                    \"StringEquals\": {\"aws:SourceAccount\": \"$ACCT\"}}}]}"
+aws xray update-trace-segment-destination --destination CloudWatchLogs   # → CloudWatchLogs PENDING
+aws xray update-indexing-rule --name Default --rule '{"Probabilistic": {"DesiredSamplingPercentage": 100}}'
+```
+
+狀態會先顯示 `PENDING`，幾分鐘後變成 `ACTIVE`。之後第一次 `agentcore deploy` 印出 `skipping Transaction Search … PENDING` 是正常的。
+
+> 💡 **初學者重點**
+> - **為什麼用 CloudShell？** 它已經登入你的 AWS 身分、內建 AWS CLI 與 Python，不用在自己電腦設定金鑰。缺點是家目錄只有 1 GB、`/tmp` 重新連線後可能被清空，所以腳本把專案放在 `/tmp/workshop`。
+> - **前置堆疊是什麼？** 工作坊預先準備的「公司既有系統」：Cognito（登入）、兩支 Lambda（保固查詢、退款），以及存放它們 ID 的 SSM 參數。後面的 Lab 都從 SSM 讀取這些值。
+> - **只保留一個 CloudShell 瀏覽器分頁。** 在其他主控台分頁打開 CloudShell 面板，會把同一個工作階段搶走（畫面出現 *Click inside the terminal window to reconnect*）。同一頁裡的多個終端機分頁（`+`）不受影響。
+
+完整輸出：[`logs/00-setup.log`](logs/00-setup.log)
+
 
 ## Step 1：開啟 CloudShell 確認身分與工具
 
@@ -85,7 +148,7 @@ Transaction Search 已啟用
 
 aws xray get-indexing-rules：Default 規則 100%（實驗用，正式環境可調低以控制成本）
 
-## Step 8：設定 CloudWatch Omni（現行工作坊新增，本次未實測）
+## Step 8：設定 CloudWatch Omni（選用；本 repo 以 CLI 驗證 Lab 5，未使用）
 
 工作坊 Prerequisites → Part 5。Lab 5 的觀測畫面改以 CloudWatch Omni 為主，需要先建立 Omni 的 domain 與 space。
 

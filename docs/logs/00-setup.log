@@ -1,0 +1,25 @@
+# 2026-11-30 實測：./scripts/00-setup-cloudshell.sh（AWS CloudShell, us-east-1, IAM user poc-admin）
+# 已移除 ANSI 色碼並遮蔽帳號 ID。nvm/npm 的安裝訊息節錄。
+=> Downloading nvm from git to '/tmp/workshop/.nvm'
+=> Profile not found. Tried (as defined in $PROFILE), ~/.bashrc, ~/.bash_profile, ~/.zprofile, ~/.zshrc, and ~/.profile.
+   ↑ 正常：腳本刻意用 PROFILE=/dev/null，改由 ~/.agentcore-env 載入 nvm
+=> You currently have modules installed globally with `npm`. ...
+/usr/lib/nodejs20/lib
+├── aws-cdk@2.1142.0
+├── aws-sdk@2.1693.0
+   ↑ CloudShell 內建的全域套件，不影響 nvm 裝的 Node 22
+Downloading and installing node v22.23.5...
+Checksums matched!
+Now using node v22.23.5 (npm v10.9.9)
+Creating default alias: default -> 22 (-> v22.23.5)
+downloading uv 0.13.10 x86_64-unknown-linux-gnu
+installing to /home/cloudshell-user/.local/bin
+everything's installed!
+npm warn deprecated @opentelemetry/sdk-trace-base@2.6.1: Use @opentelemetry/sdk-trace package
+added 475 packages in 36s
+---- 驗證 ----
+arn:aws:iam::************:user/poc-admin
+v22.23.5
+uv 0.13.10 (x86_64-unknown-linux-gnu)
+jq-1.8.1
+1.3.0

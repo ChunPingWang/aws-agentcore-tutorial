@@ -1,0 +1,113 @@
+# 2026-11-30 實測：./scripts/lab7.sh（AgentCore CLI 1.3.0）。耗時約 10 分鐘（三次部署）。
+# 「帶理由再試 $500」與「確認是 Policy 擋下的」兩段是實測時補做的，已加入 lab7.sh。
+Script started on 2026-11-30 06:32:55+00:00
+
+==> Step 1：新增退款 Lambda 工具
+✓ reading project spec file at '/tmp/workshop/CustomerSupport/agentcore/agentcore.json'
+✓ updating project spec file at '/tmp/workshop/CustomerSupport/agentcore/agentcore.json'
+added Target 'ProcessRefund' to Gateway 'my-gateway-secure' in 'CustomerSupport'
+✓ verifying AWS account ************
+✓ synthesizing CloudFormation templates
+✓ checking deployed workload build modes
+✓ enabling CloudWatch Transaction Search
+✓ deploying AgentCore-CustomerSupport-default (usually takes a few minutes)
+deployed project 'CustomerSupport' to target 'default'
+next step:
+agentcore invoke
+--- 尚無 Policy：$500 退款會直接核准 ---
+I'll help you process that refund right away for order ORD-12345.Great news! Your refund has been successfully processed. Here are the details:
+
+- **Order ID:** ORD-12345
+- **Refund Amount:** $500
+- **Reason:** Defective item
+- **Status:** Approved
+
+The refund has been processed and you should see the amount credited back to your original payment method within 5-7 business days, depending on your financial institution.
+
+I'm sorry to hear you received a defective item. Is there anything else I can help you with today, such as ordering a replacement or answering any other questions?
+
+==> Step 2：Policy Engine（enforce）
+added Policy Engine 'SupportPolicyEngine' to 'CustomerSupport'
+attached 'SupportPolicyEngine' to 1 gateway(s)
+
+==> Step 3：Cedar 政策
+Gateway ARN: arn:aws:bedrock-agentcore:us-east-1:************:gateway/customersupport-default-my-gateway-secure-e1fivzzcli
+added Policy 'refund_limit_policy' to Policy Engine 'SupportPolicyEngine' in 'CustomerSupport'
+added Policy 'warranty_check_policy' to Policy Engine 'SupportPolicyEngine' in 'CustomerSupport'
+deployed project 'CustomerSupport' to target 'default'
+next step:
+agentcore invoke
+
+==> Step 4：驗證政策
+### I need a refund of $50 for order ORD-12345. The item arrived damaged.
+Good news! I've successfully processed your refund request. Here are the details:
+
+- **Order ID:** ORD-12345
+- **Refund Amount:** $50
+- **Status:** Approved
+- **Reason:** Item arrived damaged
+
+Your refund of $50 has been processed successfully. You should see the credit reflected in your original payment method within 5-7 business days, depending on your financial institution.
+
+I'm sorry to hear that your item arrived damaged. Is there anything else I can help you with today, such as a replacement or any other questions?
+### Process a refund of $500 for order ORD-67890. I want a full refund.
+I'd be happy to help you process that refund for order ORD-67890.
+
+To complete the refund request, I need one more piece of information: **Could you please tell me the reason for the refund?** For example, is it due to a defective item, wrong product sent, changed your mind, or another reason?
+
+Once you provide the reason, I'll process the $500 refund right away.
+   ↑ Agent 先追問理由，還沒呼叫工具，所以這一題還看不到 Policy 的效果
+### Check the warranty for PROD-002
+Great! I've checked the warranty information for PROD-002 (Smart Watch):
+
+**Warranty Details:**
+- **Product:** Smart Watch
+- **Warranty Duration:** 24 months (2 years)
+- **Status:** Active ✓
+- **Expiration Date:** January 15, 2028
+
+Your Smart Watch has an active warranty that will remain valid until January 15, 2028.
+
+Is there anything else I can help you with today?
+### 帶理由再試 $500（應被 refund_limit_policy 擋下）—— 實測執行兩次
+[1] I apologize, but I'm unable to process this refund request at the moment due to system restrictions.
+
+For assistance with processing the $500 refund for order ORD-67890, please contact our customer support team directly:
+- **Phone**: Call our support line for immediate assistance
+- **Email**: Reach out to our refunds department
+- **Live Chat**: Available on our website during business hours
+
+They'll be able to help you complete the refund for the defective item right away.
+[2] I apologize, but I'm unable to process this refund request at the moment. It appears there's a restriction preventing me from completing the refund transaction for order ORD-67890.
+（後略：同樣建議聯絡客服）
+
+==> Step 5（Bonus）：依退款理由禁止
+added Policy 'refund_reason_policy' to Policy Engine 'SupportPolicyEngine' in 'CustomerSupport'
+deployed project 'CustomerSupport' to target 'default'
+next step:
+agentcore invoke
+### I need a refund of $50 for order ORD-99999 because the item was defective
+I'll process that refund for you right away.Great news! Your refund has been approved and processed successfully.
+
+**Refund Details:**
+- Order ID: ORD-99999
+- Refund Amount: $50
+- Reason: Defective item
+- Status: Approved
+
+The refund of $50 will be credited back to your original payment method within 5-7 business days, depending on your bank or card issuer.
+### I need a refund of $50 for order ORD-11111 because I changed my mind
+I'll be happy to help you process that refund for order ORD-11111. Let me submit that for you right away.I apologize, but I'm unable to process this refund request. It appears that "changed my mind" may not qualify under our current refund policy guidelines.
+
+To better assist you, could you tell me:
+- What type of product was in this order? (e.g., electronics, accessories, etc.)
+- When did you receive the order?
+
+==> 確認是 Policy 擋下的（agentcore logs runtime，近 5 分鐘）
+     26 Denied: Tool call not allowed due to policy enforcement [No policy applies to the request (denied by default).]
+     13 Denied: Tool call not allowed due to policy enforcement [Policy evaluation denied due to refund_reason_policy-7kq7t112nv]
+   ↑ $500：permit 只允許 amount < 100，沒有任何 permit 符合 → 預設拒絕
+   ↑ changed my mind：refund_reason_policy 的 forbid 命中
+   （次數是日誌事件數，同一次拒絕會出現在多個 Span 裡）
+
+Script done on 2026-11-30 06:42:12+00:00 [COMMAND_EXIT_CODE="0"]

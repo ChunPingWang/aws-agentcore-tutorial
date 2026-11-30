@@ -1,4 +1,5 @@
 .token
+.refresh_token
 *.env
 __pycache__/
 .venv/

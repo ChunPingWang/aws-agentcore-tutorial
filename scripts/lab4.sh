@@ -2,6 +2,8 @@
 # Lab 4：以 Cognito JWT 保護 Runtime 與 Gateway
 source "$(dirname "$0")/lib.sh"
 cd "$PROJECT"
+# 測試使用者與 Token 由操作者本人以 lab4-user-token.sh 建立（含密碼），本腳本不代為執行
+token >/dev/null || exit 1
 
 step "Step 1：確認部署狀態"
 status
@@ -27,14 +29,22 @@ cp "$LABS/lab4/main_runtime_jwt.py" app/CustomerSupport/main.py
 agentcore build
 agentcore deploy --yes
 
-step "建立 Cognito 測試使用者並取得 Token（請操作者本人執行）"
-[ -s "$TOKEN_FILE" ] || "$(dirname "$0")/lab4-user-token.sh"
+step "以 Cognito 測試使用者的 Token 呼叫（Token 由 lab4-user-token.sh 產生）"
 TOKEN=$(token)
 SESSION_3=$(uuid)
 invoke "What's the return policy for electronics?" --session-id "$SESSION_3" --bearer-token "$TOKEN"
 echo "--- 不帶 Token（應被拒絕）---"
+# CLI 會先在本機擋下：Error: CUSTOM_JWT Runtime requires --bearer-token
 agentcore invoke --runtime CustomerSupport --payload '{"prompt": "What'"'"'s the return policy for electronics?"}' \
   --session-id "$SESSION_3" --json || true
+# 這只證明 CLI 的檢查；直接呼叫 REST API 才能確認是 AWS 端拒絕（預期 HTTP 401/403）
+RUNTIME_ARN=$(agentcore status --json | jq -r '.resources[] | select(.resourceType=="runtime" and .name=="CustomerSupport") | .arn')
+ENC_ARN=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$RUNTIME_ARN")
+URL="https://bedrock-agentcore.${AWS_REGION:-us-east-1}.amazonaws.com/runtimes/${ENC_ARN}/invocations?qualifier=DEFAULT"
+echo "不帶 Token 的 HTTP 狀態：$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL" \
+  -H 'Content-Type: application/json' -H "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id: $SESSION_3" -d '{"prompt":"hi"}')"
+echo "假 Token 的 HTTP 狀態：$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL" -H 'Authorization: Bearer invalid.token.value' \
+  -H 'Content-Type: application/json' -H "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id: $SESSION_3" -d '{"prompt":"hi"}')"
 
 step "Step 3：Gateway 改用 JWT（移除後重建）"
 agentcore remove gateway --name my-gateway --yes
@@ -49,6 +59,7 @@ cp "$LABS/lab4/main_gateway_jwt.py"   app/CustomerSupport/main.py
 agentcore build
 agentcore deploy --yes
 SESSION_E=$(uuid)
+echo "--- 經 JWT Gateway 查保固 ---"
 invoke "Check the warranty for PROD-001" --session-id "$SESSION_E" --bearer-token "$TOKEN"
 
 step "Step 4：產生測試流量（供 Lab 5 觀測與評估）"
@@ -58,5 +69,6 @@ for q in "Hi, my name is Sarah and I recently bought a USB-C Hub" \
          "Tell me about the USB-C Hub" \
          "Check the warranty for PROD-002" \
          "Do you remember my name?"; do
+  echo "### $q"
   invoke "$q" --session-id "$SESSION_D" --bearer-token "$TOKEN"
 done

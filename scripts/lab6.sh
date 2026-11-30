@@ -31,11 +31,17 @@ TOKEN=$(token)
 RUNTIME_ARN=$(agentcore status --json | jq -r '.resources[] | select(.resourceType=="runtime" and .name=="CustomerSupport") | .arn')
 ENC_ARN=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$RUNTIME_ARN")
 SID=$(uuid)
+# 回應是 SSE 串流（每段文字一行 data: "…"）。第一題印出原始格式讓你看見串流長什麼樣，
+# 之後用 sse.jq 還原成整段文字（聊天頁的 JavaScript 做的是同一件事）
+first=1
 for q in "What products do you have?" "Check warranty for PROD-002" "My name is Alex" "What's my name?"; do
   echo "### $q"
+  if [ $first = 1 ]; then filter() { tee /tmp/sse-raw.txt | jq -Rs '{body: .}' | jq -r -f "$SSE_JQ"; echo; echo "（原始 SSE 前 6 行）"; head -6 /tmp/sse-raw.txt; }
+  else filter() { jq -Rs '{body: .}' | jq -r -f "$SSE_JQ"; }; fi
+  first=0
   curl -sS -N -X POST "https://bedrock-agentcore.${AWS_REGION}.amazonaws.com/runtimes/${ENC_ARN}/invocations?qualifier=DEFAULT" \
     -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
     -H "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id: $SID" \
-    -d "$(python3 -c 'import json,sys;print(json.dumps({"prompt":sys.argv[1]}))' "$q")"
+    -d "$(python3 -c 'import json,sys;print(json.dumps({"prompt":sys.argv[1]}))' "$q")" | filter
   echo
 done
