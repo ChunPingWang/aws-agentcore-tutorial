@@ -2,158 +2,375 @@
 
 > [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)・[Lab 8–10 概覽](09-lab8-10-overview.md)
 
-> ✅ **實測狀態**：本頁指令已於 2026-11-30 以 AgentCore CLI `1.3.0` 在全新 AWS 帳號（us-east-1、CloudShell）重新執行並通過，完整輸出見 [`logs/lab4.log`](logs/lab4.log)。下方截圖仍是 2026-11-01 以 CLI `0.30.0` 拍攝，畫面上的指令可能不同，**請以文字中的指令與「1.3.0 實測結果」一節為準**。
+> ✅ **實測狀態**：本頁每個步驟都已於 2026-11-30 以 AgentCore CLI `1.3.0` 在全新 AWS 帳號（us-east-1、CloudShell）執行並通過。「預期輸出」取自實測紀錄 [`logs/lab4.log`](logs/lab4.log)。各步驟最後的「畫面參考」是 2026-11-01 以 CLI `0.30.0` 拍攝的截圖，**請以文字中的指令為準**。
+>
+> 檔名說明：本頁舊名為「Security & Observability」。現行工作坊已把 Traces／Logs／CloudWatch 觀測移到 [Lab 5](05-lab5-evaluations.md)，本頁只講驗證。
 
-- Runtime 與 Gateway 都改用 Cognito JWT
-- 現行工作坊把 Traces／Logs／CloudWatch 觀測移到 Lab 5；本頁保留當時的截圖供對照
+## 目標
 
-對應腳本：[`scripts/lab4.sh`](../scripts/lab4.sh)
+到目前為止，任何人都能呼叫 Agent，而且「使用者是誰」來自可偽造的 Header。這個 Lab 用 **Cognito 發的 JWT** 解決兩件事：
 
-## ✅ 1.3.0 實測結果（2026-11-30）
+- **誰可以用**：Runtime 與 Gateway 都只接受有效 Token，沒有或偽造 Token 一律拒絕
+- **是誰在用**：Agent 從已驗證的 JWT 取出使用者 ID（`sub`），作為記憶的 actorId，並把同一張 Token 帶去呼叫 Gateway
 
-| 檢查項目 | 預期 | 實測 |
-|---|---|---|
-| 測試使用者與 Token | 由操作者本人執行 `lab4-user-token.sh` | ✅ 同時保存 Refresh Token，之後 Lab 5–7 自動續期 |
-| Runtime 改用 CUSTOM_JWT 並部署 | deployed | ✅ |
-| 帶 Token 呼叫 | 正常回答 | ✅ 回答 electronics 退貨政策 |
-| 不帶 Token（CLI） | 被拒絕 | ✅ `Error: CUSTOM_JWT Runtime requires --bearer-token`（CLI 本機檢查） |
-| 不帶 Token（直接呼叫 REST API） | AWS 拒絕 | ✅ **HTTP 401** `Missing Authentication Token` |
-| 假 Token（REST API） | AWS 拒絕 | ✅ **HTTP 403** `OAuth authorization failed: Failed to parse token` |
-| Gateway 以 JWT 重建（`my-gateway` → `my-gateway-secure`） | deployed，保固查詢仍可用 | ✅ PROD-001 保固有效至 2027-03-01 |
-| 同一 session 問「Do you remember my name?」 | 記得 Sarah | ✅ `Yes, I do! Your name is Sarah.` |
+| 項目 | 內容 |
+|---|---|
+| 預估時間 | 約 15 分鐘（實測兩次部署共約 13 分鐘） |
+| 前置條件 | 已完成 [Lab 3](03-lab3-gateway.md) |
+| 一鍵執行 | `./scripts/lab4-user-token.sh`（Step 2，**請本人執行**）→ `./scripts/lab4.sh`（其餘步驟） |
+| 會產生的 AWS 資源 | Cognito 測試使用者、Gateway `my-gateway-secure`（取代 `my-gateway`）、Runtime 更新 |
 
-> 💡 **初學者重點**
-> - **JWT 是什麼？** 使用者登入 Cognito 後拿到的一張「數位通行證」，裡面有使用者 ID（`sub`）與到期時間，並由 Cognito 簽章。Runtime 用 Cognito 的 discovery URL 取得公鑰驗證簽章，偽造或過期的 Token 都會被拒絕。
-> - **為什麼 CLI 的拒絕不算數？** `agentcore invoke` 發現 Runtime 需要 JWT 就直接在本機報錯，請求根本沒送出。實測另外用 curl 直接打 REST API，才確認 AWS 端回 401／403。驗證安全機制時，要測「伺服器端」。
-> - **身分從哪裡來？** Lab 2 用可被偽造的自訂 Header；這裡改由 `main_runtime_jwt.py` 從已驗證的 JWT 取出 `sub` 當記憶的 actorId。
-> - **Token 一路傳到 Gateway**：Agent 呼叫 Gateway 時帶上同一張使用者 Token，所以 Gateway 也知道「是誰」在用工具，Lab 7 的 Policy 就是靠這個判斷。
+---
 
-> ⚠️ **實測調整**
-> - 原本 `lab4.sh` 在找不到 Token 時會自動執行 `lab4-user-token.sh`。測試帳密屬於操作者，現在改成找不到 Token 就停止並提示，由本人執行。
-> - Cognito 的 Access Token 1 小時到期，而 Lab 4–7 實測合計超過 1 小時。`lib.sh` 的 `token()` 現在會在剩不到 5 分鐘時用 Refresh Token 自動換新，不必重新輸入密碼。
+## Step 1：確認部署狀態
 
-完整輸出：[`logs/lab4.log`](logs/lab4.log)
+```bash
+source ~/.agentcore-env
+cd /tmp/workshop/CustomerSupport
+agentcore status --json | jq -r '.resources[] | "\(.resourceType) \(.name): \(.deploymentState)"'
+```
 
+**預期輸出**：
 
-## Step 1–2：status 與 traces（traces 現屬 Lab 5）
+```
+runtime CustomerSupport: deployed
+memory SharedMemory: deployed
+gateway my-gateway: deployed
+```
 
-![agentcore status：Agent、Memory、Gateway 都已部署](images/l4_01_status.jpg)
+<details><summary>畫面參考（0.30.0）</summary>
 
-agentcore status：Agent、Memory、Gateway 都已部署
+![status](images/l4_01_status.jpg)
 
-![agentcore traces list：每次呼叫的 Trace ID 與 Session ID，附 CloudWatch 連結](images/l4_02_traces_list.jpg)
+</details>
 
-1.3.0 指令為 `agentcore traces runtime list --limit 10`：每次呼叫的 Trace ID 與 Session ID
+---
 
-- `agentcore status` 在 1.3.0 是互動式瀏覽器；腳本用 `agentcore status --json | jq -r '.resources[] | "\(.resourceType) \(.name): \(.deploymentState)"'`
+## Step 2：建立 Cognito 測試使用者並取得 Token（請本人執行）
 
-## Step 3：agentcore logs 查看執行日誌（現屬 Lab 5）
+**做什麼**：在前置堆疊的 Cognito User Pool 建立一個測試使用者，以帳密登入取得 Token。
 
-![Step 3：agentcore logs 查看執行日誌](images/l4_03_logs.jpg)
+**為什麼**：後面每次呼叫都要帶 Token。帳密由操作者本人處理，所以這一步不放在 `lab4.sh` 裡。
 
-- 1.3.0：agentcore logs runtime --name CustomerSupport --since 1h（截圖為舊版的 `agentcore logs --since 30m -n 25`）
-- 每行帶 trace_id／span_id，可和 Trace 對照
-- 看得到 MCP streamable_http 呼叫過程
-- --level、--query 可篩選
+```bash
+cd ~/tutorial
+./scripts/lab4-user-token.sh
+```
 
-## Step 4：Runtime 改用 CUSTOM_JWT
+這支腳本做的事（帳密是工作坊文件提供的測試值，只存在於工作坊建立的 User Pool）：
 
-![Step 4：Runtime 改用 CUSTOM_JWT](images/l4_04_runtime_jwt_config.jpg)
+```bash
+POOL=$(aws ssm get-parameter --name /app/customersupport/agentcore/pool_id --query Parameter.Value --output text)
+aws cognito-idp admin-create-user --user-pool-id "$POOL" --username workshopuser@example.com \
+  --temporary-password 'TempPass1!' --message-action SUPPRESS \
+  --user-attributes Name=email,Value=workshopuser@example.com Name=email_verified,Value=true
+aws cognito-idp admin-set-user-password --user-pool-id "$POOL" \
+  --username workshopuser@example.com --password 'WorkshopPass1!' --permanent
+aws cognito-idp initiate-auth --auth-flow USER_PASSWORD_AUTH \
+  --client-id "$(aws ssm get-parameter --name /app/customersupport/agentcore/web_client_id --query Parameter.Value --output text)" \
+  --auth-parameters "USERNAME=workshopuser@example.com,PASSWORD=WorkshopPass1!" \
+  --query 'AuthenticationResult.[AccessToken,RefreshToken]' --output text
+#   → 分別寫入 /tmp/workshop/.token 與 /tmp/workshop/.refresh_token（權限 600）
+```
 
-- authorizerType: CUSTOM_JWT
-- discoveryUrl 指向 Cognito 的 openid-configuration
-- allowedClients：Machine Client 與 Web Client
-- Header 白名單加入 Authorization，程式才讀得到 Token
+**預期輸出**：
 
-> 💡 **重點**：main_runtime_jwt.py（舊檔名 main_step3.py）以 JWT 的 sub 作為 user_id，取代可偽造的自訂 Header。身分來源改變後，Memory 的 namespace 也跟著換新，Lab 2 用 Header 存下的「Sarah」記憶不會帶過來。
+```
+Access Token 已寫入 /tmp/workshop/.token（長度 1122）
+Refresh Token 已寫入 /tmp/workshop/.refresh_token：Access Token 1 小時到期後，lib.sh 的 token() 會自動換新
+```
 
-## Step 5：加入 pyjwt 並部署
+之後在終端機手動操作時，用下面這行取得 Token：
 
-![Step 5：加入 pyjwt 並部署](images/l4_06_deploy_jwt.jpg)
+```bash
+source ~/tutorial/scripts/lib.sh; set +euo pipefail     # 載入 token() 等函式
+TOKEN=$(token)
+```
 
-- uv add pyjwt
-- 複製 main_runtime_jwt.py → agentcore build → agentcore deploy（1.3.0 以 build 取代舊版的 validate）
-- 部署後未帶 Token 的請求會被拒絕
+> 💡 **補充說明**
+> - **JWT 是什麼？** 登入 Cognito 後拿到的一張「數位通行證」，裡面有使用者 ID（`sub`）、發給哪個 App Client、何時到期，並由 Cognito 簽章。收到的一方用 Cognito 公開的金鑰驗證簽章，偽造或過期都會失敗。
+> - Access Token 1 小時到期，而 Lab 4–7 合計超過 1 小時。`token()` 會在剩不到 5 分鐘時用 Refresh Token 自動換新，不需要再輸入密碼。
+> - `lib.sh` 開頭有 `set -euo pipefail`，在互動終端機載入後請照上面執行 `set +euo pipefail`，否則任何指令出錯都會關掉終端機。
+
+> ⚠️ **注意**：測試帳密只能用在實驗。正式環境請用 Authorization Code＋PKCE，不要把帳密寫在程式或腳本裡。
+
+<details><summary>畫面參考（0.30.0）</summary>
+
+![建立測試使用者](images/l4_05_workshop_create_user.jpg)
+
+</details>
+
+---
+
+## Step 3：Runtime 改用 CUSTOM_JWT
+
+**做什麼**：在 `agentcore.json` 設定 Runtime 只接受 Cognito 發的 JWT，並允許 `Authorization` Header 傳進程式。
+
+```bash
+cd /tmp/workshop/CustomerSupport
+ssm() { aws ssm get-parameter --name "/app/customersupport/agentcore/$1" --query Parameter.Value --output text; }
+COGNITO_DISCOVERY_URL=$(ssm cognito_discovery_url)
+COGNITO_CLIENT_ID=$(ssm client_id)
+COGNITO_WEB_CLIENT_ID=$(ssm web_client_id)
+
+DISC="$COGNITO_DISCOVERY_URL" C1="$COGNITO_CLIENT_ID" C2="$COGNITO_WEB_CLIENT_ID" python3 - <<'PY'
+import json, os
+p = "agentcore/agentcore.json"; c = json.load(open(p))
+for r in c["runtimes"]:
+    if r["name"] == "CustomerSupport":
+        h = r.setdefault("requestHeaderAllowlist", [])
+        if "Authorization" not in h: h.append("Authorization")
+        r["authorizerType"] = "CUSTOM_JWT"
+        r["authorizerConfiguration"] = {"customJwtAuthorizer": {
+            "discoveryUrl": os.environ["DISC"], "allowedClients": [os.environ["C1"], os.environ["C2"]]}}
+json.dump(c, open(p, "w"), indent=2)
+PY
+jq '.runtimes[] | {authorizerType, requestHeaderAllowlist}' agentcore/agentcore.json
+```
+
+**預期輸出**：
+
+```json
+{
+  "authorizerType": "CUSTOM_JWT",
+  "requestHeaderAllowlist": [
+    "X-Amzn-Bedrock-AgentCore-Runtime-Custom-User-Id",
+    "Authorization"
+  ]
+}
+```
+
+> 💡 **補充說明**
+> - `discoveryUrl`：Cognito 的 OpenID 設定網址，Runtime 從這裡取得驗證簽章用的公鑰。
+> - `allowedClients`：只接受這兩個 App Client（Machine Client、Web Client）發出的 Token。
+
+<details><summary>畫面參考（0.30.0）</summary>
+
+![Runtime JWT 設定](images/l4_04_runtime_jwt_config.jpg)
+
+</details>
+
+---
+
+## Step 4：換上讀取 JWT 的 main.py 並部署
+
+**做什麼**：加入 `pyjwt`，換成會從 JWT 取出使用者 ID 的 `main.py`，先 build 檢查再部署。
+
+```bash
+(cd app/CustomerSupport && uv add pyjwt)
+cp ~/tutorial/labs/lab4/main_runtime_jwt.py app/CustomerSupport/main.py
+agentcore build
+agentcore deploy --yes
+```
+
+**預期輸出**：
+
+```
+✓ synthesizing CloudFormation templates
+built project 'CustomerSupport'
+...
+✓ deploying AgentCore-CustomerSupport-default (usually takes a few minutes)
+deployed project 'CustomerSupport' to target 'default'
+```
+
+> 💡 **補充說明**
+> - `main_runtime_jwt.py` 以 JWT 的 `sub`（Cognito 使用者的固定 ID）作為 actorId，取代可偽造的自訂 Header。
+> - 身分來源改變後記憶的 namespace 也跟著換，Lab 2 以 Header「Sarah」存下的記憶不會帶過來。
+> - `agentcore build` 只在本機合成 CloudFormation，不會部署，適合先檢查設定有沒有錯。
+
+<details><summary>畫面參考（0.30.0）</summary>
+
+![部署 JWT](images/l4_06_deploy_jwt.jpg)
+
+</details>
+
+---
+
+## Step 5：帶 Token 呼叫
+
+```bash
+SESSION_3=$(python3 -c 'import uuid; print(uuid.uuid4())')
+agentcore invoke --runtime CustomerSupport --payload '{"prompt": "What'"'"'s the return policy for electronics?"}' \
+  --session-id "$SESSION_3" --bearer-token "$TOKEN" --json | jq -r -f sse.jq
+```
+
+**預期輸出**：
+
+```
+For electronics, here's our return policy:
+
+- **Return Window:** 30 days from the date of purchase
+- **Condition Requirements:** Items must be in original packaging and either unused or defective
+- **Refund:** You'll receive a full refund to your original payment method
+```
+
+<details><summary>畫面參考（0.30.0）</summary>
+
+![帶 Token](images/l4_09_with_token.jpg)
+
+</details>
+
+---
 
 ## Step 6：驗證「沒有 Token 就不能用」
 
-![CLI：Agent 設定為 CUSTOM_JWT 但沒有 bearer token → ValidationError](images/l4_07_no_token_cli.jpg)
+**做什麼**：分別用 CLI 與 REST API，在沒有 Token、偽造 Token 的情況下呼叫。
 
-CLI：Agent 設定為 CUSTOM_JWT 但沒有 bearer token → ValidationError
+**為什麼**：CLI 發現 Runtime 需要 JWT 時會**在本機先擋下**，請求根本沒送出。要確認 AWS 端真的會拒絕，必須直接打 REST API。
 
-![直接打 REST API 帶假 Token：HTTP 403 OAuth authorization failed](images/l4_08_invalid_token_403.jpg)
+```bash
+# 1. CLI：本機檢查
+agentcore invoke --runtime CustomerSupport --payload '{"prompt": "hi"}' --session-id "$SESSION_3" --json
 
-直接打 REST API 帶假 Token：HTTP 403 OAuth authorization failed
+# 2. REST API：伺服器端驗證
+RUNTIME_ARN=$(agentcore status --json | jq -r '.resources[] | select(.resourceType=="runtime" and .name=="CustomerSupport") | .arn')
+ENC_ARN=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$RUNTIME_ARN")
+URL="https://bedrock-agentcore.us-east-1.amazonaws.com/runtimes/${ENC_ARN}/invocations?qualifier=DEFAULT"
+H=(-H 'Content-Type: application/json' -H "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id: $SESSION_3")
 
-## Step 7：建立 Cognito 測試使用者並取得 Token
+curl -s -w '\nHTTP %{http_code}\n' -X POST "$URL" "${H[@]}" -d '{"prompt":"hi"}'
+curl -s -w '\nHTTP %{http_code}\n' -X POST "$URL" "${H[@]}" -H 'Authorization: Bearer invalid.token.value' -d '{"prompt":"hi"}'
+```
 
-![Step 7：建立 Cognito 測試使用者並取得 Token](images/l4_05_workshop_create_user.jpg)
+**預期輸出**：
 
-- admin-create-user＋admin-set-user-password（工作坊提供的測試帳密）
-- initiate-auth USER_PASSWORD_AUTH 取得 Access Token
-- 本次由帳號擁有者本人執行，Token 寫入 /tmp/workshop/.token（權限 600）
-- Token 約 1 小時到期，repo 提供 lab4-user-token.sh 重新取得
+```
+Error: CUSTOM_JWT Runtime requires --bearer-token
+{"jsonrpc":"2.0","error":{"code":-32001,"message":"Missing Authentication Token"}}
+HTTP 401
+{"message":"OAuth authorization failed: Failed to parse token"}
+HTTP 403
+```
 
-> ⚠️ **注意**：測試帳密只能用在實驗。正式環境請用 Authorization Code＋PKCE，不要寫死帳密。
+> 💡 **補充說明**：驗證安全機制時，要測「伺服器端」。只看 CLI 的錯誤訊息，會誤以為伺服器已經擋下。
 
-## Step 8：帶 Token 呼叫：正常回應
+<details><summary>畫面參考（0.30.0）</summary>
 
-![Step 8：帶 Token 呼叫：正常回應](images/l4_09_with_token.jpg)
+![CLI 不帶 Token](images/l4_07_no_token_cli.jpg)
+![假 Token 403](images/l4_08_invalid_token_403.jpg)
 
-- agentcore invoke --runtime CustomerSupport --payload '{"prompt": "…"}' --session-id $SESSION_3 --bearer-token "$TOKEN" --json | jq -r -f sse.jq
-- 電子產品退貨政策正確回覆
-- Runtime 驗證 JWT 簽章、發行者與 client_id 後才放行
+</details>
 
-## Step 9：Gateway 改為 JWT（移除後重建）
+---
 
-![remove gateway my-gateway → add gateway my-gateway-secure --authorizer-type CUSTOM_JWT → 重加 WarrantyCheck](images/l4_10_recreate_gateway.jpg)
+## Step 7：Gateway 改用 JWT（移除後重建）
 
-remove gateway my-gateway → add gateway my-gateway-secure --authorizer-type CUSTOM_JWT → 重加 WarrantyCheck 與 WebSearch
+**做什麼**：刪除 Lab 3 沒有驗證的 `my-gateway`，建立需要 JWT 的 `my-gateway-secure`，重新掛上兩個工具。
 
-1.3.0 的指令（JWT 設定改用一個 JSON 參數；截圖為舊版的 `--discovery-url`／`--allowed-clients`）：
+**為什麼**：工作坊的做法是移除舊 Gateway、以新名稱重建，避免舊的「無驗證」設定殘留。
 
 ```bash
 agentcore remove gateway --name my-gateway --yes
-agentcore add gateway --name my-gateway-secure \
-  --authorizer-type CUSTOM_JWT \
-  --authorizer-configuration "{\"customJwtAuthorizer\":{\"discoveryUrl\":\"$COGNITO_DISCOVERY_URL\",\"allowedClients\":[\"$COGNITO_CLIENT_ID\",\"$COGNITO_WEB_CLIENT_ID\"]}}"
+agentcore add gateway --name my-gateway-secure --authorizer-type CUSTOM_JWT \
+  --authorizer-configuration "$(jq -nc --arg d "$COGNITO_DISCOVERY_URL" --arg c1 "$COGNITO_CLIENT_ID" --arg c2 "$COGNITO_WEB_CLIENT_ID" \
+    '{customJwtAuthorizer: {discoveryUrl: $d, allowedClients: [$c1, $c2]}}')"
+
+WARRANTY_LAMBDA_ARN=$(ssm warranty_check_lambda_arn)
+jq -n --arg arn "$WARRANTY_LAMBDA_ARN" '{name: "WarrantyCheck", targetType: "lambdaFunctionArn",
+  lambdaFunctionArn: {lambdaArn: $arn, toolSchemaFile: "app/CustomerSupport/tool/warranty_schema.json"}}' > /tmp/warranty-target.json
 agentcore add gateway-target --gateway my-gateway-secure --target-configuration file:///tmp/warranty-target.json
 agentcore add gateway-connector --gateway my-gateway-secure --connector web-search --name WebSearch
 ```
 
-![部署完成：新 Gateway URL／ARN](images/l4_11_deploy_secure_gateway.jpg)
+**預期輸出**：
 
-部署完成：新 Gateway URL／ARN
+```
+removed gateway with name 'my-gateway' from project
+added Gateway 'my-gateway-secure' to 'CustomerSupport'
+added Target 'WarrantyCheck' to Gateway 'my-gateway-secure' in 'CustomerSupport'
+added Connector Target 'WebSearch' to Gateway 'my-gateway-secure' in 'CustomerSupport'
+```
 
-## Step 10：Token 從 Runtime 傳遞到 Gateway
+<details><summary>畫面參考（0.30.0：當時是 --discovery-url／--allowed-clients 寫法）</summary>
 
-![Step 10：Token 從 Runtime 傳遞到 Gateway](images/l4_12_secure_gateway_test.jpg)
+![重建 Gateway](images/l4_10_recreate_gateway.jpg)
 
-- client_gateway_jwt.py（舊檔名 client_step4.py）：MCP Client 帶上收到的 Authorization
-- main_gateway_jwt.py：每組 (session, user) 各有自己的 Agent 與 Gateway Client，不會用到別人的 Token
-- PROD-001 無線耳機：保固 12 個月，有效至 2027-03-01
-- 使用者身分一路傳到工具層，Gateway 也能做授權
-
-## Step 11：CloudWatch GenAI Observability（現行工作坊改在 Lab 5 以 CloudWatch Omni 檢視）
-
-![總覽：Session、Trace、Token 成本、錯誤率、節流率](images/l4_13_cw_genai_overview.jpg)
-
-總覽：Session、Trace、Token 成本、錯誤率、節流率
-
-![所有追蹤：每筆的 Span 數、Input/Output、延遲](images/l4_14_cw_traces.jpg)
-
-所有追蹤：每筆的 Span 數、Input/Output、延遲
-
-## Step 12：單一 Trace 的 Span 樹
-
-![Step 12：單一 Trace 的 Span 樹](images/l4_15_cw_trace_detail.jpg)
-
-- invoke_agent → execute_event_loop_cycle → chat／execute_tool
-- 看得到用了哪個模型、輸入輸出字元數與成本
-- execute_tool WarrantyCheck___check_warranty 即 Gateway 工具
-- 完全不用改程式，OpenTelemetry 自動埋點
-
+</details>
 
 ---
 
-[← 回到 README](../README.md)
+## Step 8：讓 Agent 把使用者 Token 帶去 Gateway，部署並測試
+
+**做什麼**：換上會轉送 `Authorization` 的 MCP Client 與對應的 `main.py`，部署後查保固。
+
+```bash
+cp ~/tutorial/labs/lab4/client_gateway_jwt.py app/CustomerSupport/mcp_client/client.py
+cp ~/tutorial/labs/lab4/main_gateway_jwt.py   app/CustomerSupport/main.py
+agentcore build
+agentcore deploy --yes
+
+SESSION_E=$(python3 -c 'import uuid; print(uuid.uuid4())')
+agentcore invoke --runtime CustomerSupport --payload '{"prompt": "Check the warranty for PROD-001"}' \
+  --session-id "$SESSION_E" --bearer-token "$(token)" --json | jq -r -f sse.jq
+```
+
+**預期輸出**：
+
+```
+deployed project 'CustomerSupport' to target 'default'
+...
+Great news! Here's the warranty information for **PROD-001 (Wireless Headphones)**:
+
+- **Warranty Duration:** 12 months
+- **Status:** Active ✓
+- **Expiration Date:** March 1, 2027
+```
+
+> 💡 **補充說明**
+> - 使用者的 Token 一路從 Runtime 傳到 Gateway，Gateway 也知道「是誰」在用工具。Lab 7 的 Policy 就靠這個判斷。
+> - 每組 `(session, user)` 各有自己的 Agent 與 Gateway Client，不會拿別人的 Token 去呼叫工具。
+
+<details><summary>畫面參考（0.30.0）</summary>
+
+![部署安全 Gateway](images/l4_11_deploy_secure_gateway.jpg)
+![經安全 Gateway 查保固](images/l4_12_secure_gateway_test.jpg)
+
+</details>
+
+---
+
+## Step 9：產生測試流量（供 Lab 5 使用）
+
+**做什麼**：在同一個 Session 連續問 5 題，讓 Lab 5 有 Trace 可以觀察與評估。
+
+```bash
+SESSION_D=$(python3 -c 'import uuid; print(uuid.uuid4())')
+for q in "Hi, my name is Sarah and I recently bought a USB-C Hub" \
+         "What's the return policy for accessories?" \
+         "Tell me about the USB-C Hub" \
+         "Check the warranty for PROD-002" \
+         "Do you remember my name?"; do
+  echo "### $q"
+  agentcore invoke --runtime CustomerSupport --payload "$(jq -nc --arg p "$q" '{prompt: $p}')" \
+    --session-id "$SESSION_D" --bearer-token "$(token)" --json | jq -r -f sse.jq
+done
+```
+
+**預期輸出**（最後一題）：
+
+```
+### Do you remember my name?
+Yes, I do! Your name is Sarah. 😊
+```
+
+---
+
+## 常見錯誤
+
+| 症狀 | 原因 | 解法 |
+|---|---|---|
+| `請先執行 scripts/lab4-user-token.sh 取得 Token` | 還沒做 Step 2 | 由本人執行 `./scripts/lab4-user-token.sh` |
+| `Error: CUSTOM_JWT Runtime requires --bearer-token` | 呼叫時沒帶 Token | 加上 `--bearer-token "$(token)"` |
+| HTTP 403 `Failed to parse token` / `expired` | Token 錯誤或過期 | 用 `token()` 取得（會自動換新），或重新執行 `lab4-user-token.sh` |
+| Agent 回答中保固工具失敗 | Gateway 收到的請求沒帶 Token | 確認 Step 8 換了 `client_gateway_jwt.py` 與 `main_gateway_jwt.py`，且 Runtime 允許 `Authorization` Header |
+| 在終端機 `source lib.sh` 後，打錯一個指令終端機就關了 | `lib.sh` 開了 `set -e` | 載入後執行 `set +euo pipefail` |
+
+---
+
+## 清理
+
+Lab 5–7 會沿用這些資源，**做完先不要刪**。全部做完後依[清理與總結](08-cleanup-and-findings.md)刪除（Cognito 測試使用者會隨前置堆疊一起刪除）。
+
+---
+
+[← 上一步：Lab 3](03-lab3-gateway.md)・[回到 README](../README.md)・[下一步：Lab 5 觀測與評估 →](05-lab5-evaluations.md)

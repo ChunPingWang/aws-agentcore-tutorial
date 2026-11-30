@@ -10,7 +10,7 @@
 - 工具：AgentCore CLI、Strands Agents、jq
 - 模型：Claude Sonnet 4.5（原工作坊使用 Sonnet 5.5，見[差異說明](#相對工作坊的差異)）
 
-> ✅ **版本說明**：`labs/`、`scripts/` 與文件中的指令已於 2026-11-30 以 CLI 1.3.0 實際執行驗證，每個 Lab 文件開頭都有「1.3.0 實測結果」一節。**截圖與簡報仍是 2026-11-01 以 0.30.0 拍攝**，畫面上的指令與現行版本不同，請以文字中的指令為準。詳見[版本更新紀錄](#版本更新紀錄)。
+> ✅ **版本說明**：`labs/`、`scripts/` 與文件中的指令已於 2026-11-30 以 CLI 1.3.0 實際執行驗證，每個步驟都附上實測的預期輸出。**截圖與簡報仍是 2026-11-01 以 0.30.0 拍攝**，畫面上的指令與現行版本不同，請以文字中的指令為準。詳見[版本更新紀錄](#版本更新紀錄)。
 >
 > 截圖與日誌中的 AWS 帳號 ID 已遮蔽。每次實驗結束後都已刪除所有會計費的資源（見[清理](docs/08-cleanup-and-findings.md)）。
 
@@ -51,7 +51,7 @@
 | 6 前端 | 客戶怎麼跟它聊天？ | 網頁直接呼叫 Runtime 的 REST API，邊收邊顯示 |
 | 7 Policy | 怎麼防止 Agent 做錯事？ | 在 Gateway 用 Cedar 規則把關，模型說了也不算 |
 
-建議閱讀順序：先看各 Lab 文件開頭的「1.3.0 實測結果」與「初學者重點」，再對照 `scripts/labN.sh` 逐行理解指令，最後看 [`docs/logs/`](docs/logs/) 裡的實際輸出。
+每份 Lab 文件都是同一個格式：**目標 → Step 1…N（做什麼／為什麼／指令／預期輸出）→ 常見錯誤 → 清理**。照著步驟手動打一次指令，就能理解每個環節；想先看結果，也可以直接執行對應的 `scripts/labN.sh`（腳本就是文件步驟的合集），再到 [`docs/logs/`](docs/logs/) 對照實測輸出。
 
 ---
 
@@ -65,8 +65,8 @@
    aws bedrock get-foundation-model-availability --model-id anthropic.claude-sonnet-4-5-20250929-v1:0 \
      --query '[authorizationStatus,entitlementAvailability]' --output text
    ```
-3. 部署前置堆疊（Cognito、兩支 Lambda、SSM 參數），堆疊名稱 `agentcore-workshop-prereqs`。可按工作坊 *Prerequisites → Part 3* 的 Launch Stack，或照 [前置準備](docs/00-prerequisites.md#-130-實測結果2026-11-30) 用 CLI 建立。
-4. 開啟 CloudWatch **Transaction Search**。用 CLI 開啟時要先加 CloudWatch Logs 資源政策，否則會出現 `AccessDeniedException`，指令見[前置準備](docs/00-prerequisites.md#以-cli-開啟-transaction-search實測踩到的坑)。
+3. 部署前置堆疊（Cognito、兩支 Lambda、SSM 參數），堆疊名稱 `agentcore-workshop-prereqs`。可按工作坊 *Prerequisites → Part 3* 的 Launch Stack，或照 [前置準備](docs/00-prerequisites.md#step-4部署前置堆疊) 用 CLI 建立。
+4. 開啟 CloudWatch **Transaction Search**。用 CLI 開啟時要先加 CloudWatch Logs 資源政策，否則會出現 `AccessDeniedException`，指令見[前置準備](docs/00-prerequisites.md#step-5開啟-cloudwatch-transaction-search)。
 5. （選用）工作坊 *Prerequisites → Part 5* 的 **CloudWatch Omni**。本 repo 以 CLI 驗證 Lab 5，沒有使用 Omni。
 
 ### 1. 安裝工具鏈
@@ -154,6 +154,7 @@ DISABLE_TRANSACTION_SEARCH=true ./scripts/99-cleanup-account.sh   # 另外把 Tr
 | Lab 6 輸出 | SSE 原始串流（一字一行） | 以 `sse.jq` 還原，第一題附原始格式對照 |
 | Lab 7 $500 測試 | 沒給理由，Agent 只追問、沒呼叫工具，看不到 Policy 效果 | 加上「帶理由再試 $500」 |
 | 實測紀錄 | 只有 0.30.0 的截圖 | 新增 [`docs/logs/`](docs/logs/)：每個 Lab 的完整文字輸出 |
+| 文件格式 | 以截圖為主、指令散在條列文字，部分步驟仍是 0.30.0 的流程 | 統一為「目標 → Step（做什麼／為什麼／指令／預期輸出）→ 常見錯誤 → 清理」；觀測步驟移到 Lab 5；舊截圖收進各步驟的「畫面參考」 |
 
 **2026-11-30（第一次）依現行工作坊（CLI 1.3.0）更新指令**，主要變更：
 

@@ -2,6 +2,8 @@
 
 > [前置準備](00-prerequisites.md)・[Lab 1](01-lab1-prototype.md)・[Lab 2](02-lab2-memory.md)・[Lab 3](03-lab3-gateway.md)・[Lab 4](04-lab4-security-observability.md)・[Lab 5](05-lab5-evaluations.md)・[Lab 6](06-lab6-frontend.md)・[Lab 7](07-lab7-policy.md)・[清理與總結](08-cleanup-and-findings.md)・[Lab 8–10 概覽](09-lab8-10-overview.md)
 
+> 📖 **延伸閱讀（不是 Step by Step）**：本頁只整理概念與工作坊的指令重點，**沒有實作、也沒有實測**。要動手請直接照工作坊頁面操作。
+>
 > ⚠️ **版本說明**：本頁整理自現行工作坊（AgentCore CLI `1.3.0`，2026-11-30 比對）的頁面內容。這些 Lab 是 2026-11-01 實測之後才加入的，本 repo 沒有對應的腳本、程式碼與截圖，以下指令也未實測。實作時請以工作坊頁面為準。
 
 這幾個 Lab 都接在 Lab 7 之後，沿用同一個 `CustomerSupport` 專案、`my-gateway-secure` 與 `SupportPolicyEngine`。
@@ -55,4 +57,4 @@ agentcore deploy
 
 ---
 
-[← 回到 README](../README.md)
+[← 上一步：清理與總結](08-cleanup-and-findings.md)・[回到 README](../README.md)
